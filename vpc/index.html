@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AWS Networking Playground</title>
+<meta name="claude:search" content="Interactive AWS networking learning lab: a clickable VPC diagram with public and private subnets, an animated request simulator, editable route tables and security rules, Elastic IP playground, and a virtualization and auto scaling simulator. Dark technical dashboard for backend developers learning cloud networking.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#0e141c;--p:#151e2a;--p2:#1b2736;--ln:#2b3b50;--tx:#dde6f0;--mu:#8fa3ba;--ac:#ff9900;--ok:#3ddc97;--bad:#ff5d6c;--net:#a77bff;--db:#5b8def;--cy:#4fd1e8;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 "IBM Plex Sans","Segoe UI",system-ui,sans-serif;display:flex;min-height:100vh}
+nav{width:210px;flex:none;border-right:1px solid var(--ln);padding:16px 10px;position:sticky;top:0;align-self:flex-start;height:100vh;overflow:auto}
+nav h1{font-size:15px;margin:0 6px 14px;line-height:1.3}
+nav small{color:var(--mu);display:block;margin:14px 6px 0;font-size:12px}
+.nb{display:block;width:100%;text-align:left;background:none;border:0;color:var(--mu);padding:9px 10px;border-radius:6px;font:inherit;cursor:pointer}
+.nb:hover{background:var(--p)}.nb.on{background:var(--p2);color:var(--tx);box-shadow:inset 3px 0 var(--ac)}
+main{flex:1;min-width:0;padding:16px 20px}
+h2{margin:0 0 4px;font-size:20px}h3{margin:0 0 8px;font-size:15px}h4{margin:12px 0 6px;font-size:13px}
+.sub{color:var(--mu);margin:0 0 14px;max-width:75ch}
+.lab{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:14px;align-items:start}
+.box{background:var(--p);border:1px solid var(--ln);border-radius:8px;padding:12px}
+#cv{width:100%;aspect-ratio:1000/640;display:block;background:var(--bg);border-radius:6px;cursor:grab;touch-action:none}
+.leg{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mu);font-size:12px;margin-top:8px;align-items:center}
+.leg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.tabs{display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap}
+.tabs button,button.b{background:var(--p2);color:var(--tx);border:1px solid var(--ln);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+.tabs button.on{border-color:var(--ac);color:var(--ac)}
+button.b:hover,.tabs button:hover{border-color:var(--mu)}button.p{background:var(--ac);color:#1a1100;border-color:var(--ac);font-weight:600}
+:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+select,input[type=text]{background:var(--bg);color:var(--tx);border:1px solid var(--ln);border-radius:6px;padding:6px 8px;font:inherit;max-width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t td,table.t th{border-bottom:1px solid var(--ln);padding:6px 8px;text-align:left;vertical-align:top}
+table.t th{color:var(--mu);font-weight:500}
+.wide{overflow-x:auto;margin-bottom:18px}
+.ck{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--ln);cursor:pointer;font-size:13px}
+.ck small{display:block;color:var(--mu)}
+.warn{color:var(--ac)}
+#log{margin-top:12px;font-size:13px}
+#log ol{margin:8px 0 0;padding:0;list-style:none}
+#log li{padding:6px 8px;border-left:3px solid var(--ln);margin-bottom:4px;background:var(--p2);border-radius:0 6px 6px 0}
+#log li.ok{border-color:var(--ok)}#log li.bad{border-color:var(--bad)}
+.chip{display:inline-block;font-size:11px;padding:0 6px;border-radius:9px;margin-left:6px;background:#3a1d24;color:var(--bad)}
+.vd{padding:8px 10px;border-radius:6px;font-weight:600}.vd.ok{background:#12372b;color:var(--ok)}.vd.bad{background:#3a1d24;color:var(--bad)}
+.note{background:var(--p2);border-left:3px solid var(--cy);padding:8px 10px;border-radius:0 6px 6px 0;margin:10px 0;font-size:13px;color:var(--tx)}
+.node rect.bx{fill:var(--p2);stroke:var(--ln);stroke-width:1.5}.node{cursor:pointer}.node:hover rect.bx{stroke:var(--mu)}
+.node.sel rect.bx{stroke:#fff}.node.okn rect.bx{stroke:var(--ok);stroke-width:3}.node.badn rect.bx{stroke:var(--bad);stroke-width:3}.node.off{opacity:.45}
+.node text{pointer-events:none;text-anchor:middle;fill:var(--tx)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px}
+details.cc{background:var(--p);border:1px solid var(--ln);border-radius:8px;padding:10px 12px}
+details.cc summary{cursor:pointer}details.cc summary span{display:block;color:var(--mu);font-size:13px}
+details.cc dt{color:var(--ac);font-size:12px;margin-top:8px}details.cc dd{margin:0}
+.host{border:2px solid var(--ln);border-radius:10px;padding:10px;background:var(--p)}
+.cpu{display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin:6px 0}.cpu i{height:14px;background:var(--p2);border-radius:2px}.cpu i.u{background:var(--ac)}
+.bar{height:10px;background:var(--p2);border-radius:5px;overflow:hidden;margin:4px 0 8px}.bar b{display:block;height:100%;background:var(--db)}
+.hyp{background:var(--net);color:#12081f;text-align:center;border-radius:5px;padding:3px;font-weight:600;font-size:12px;margin:6px 0}
+.vms{display:flex;flex-wrap:wrap;gap:4px}.vm{background:#3b2a0c;border:1px solid var(--ac);border-radius:5px;padding:4px 6px;font-size:12px;min-width:70px}.vm small{display:block;color:var(--mu)}.vm.off{border-style:dashed;opacity:.7}
+.sc2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
+@media(max-width:1000px){.lab,.sc2{grid-template-columns:1fr}}
+@media(max-width:860px){body{flex-direction:column}nav{width:auto;height:auto;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);display:flex;gap:4px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--ln);padding:8px}nav h1,nav small{display:none}.nb{white-space:nowrap;width:auto}main{padding:12px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav>
+<h1>AWS Networking Playground</h1>
+<button class="nb on" data-a="view" data-v="lab">Architecture lab</button>
+<button class="nb" data-a="view" data-v="ip">IP addresses</button>
+<button class="nb" data-a="view" data-v="scale">Virtualization and scaling</button>
+<button class="nb" data-a="view" data-v="cmp">Comparisons</button>
+<button class="nb" data-a="view" data-v="con">Concepts</button>
+<small>Simulations are simplified teaching models, not a real AWS account. Assumptions are noted where they matter.</small>
+</nav>
+<main>
+
+<section id="v-lab">
+<h2>Architecture lab</h2>
+<p class="sub">One VPC, two Availability Zones. Click any resource to inspect it, then send simulated requests and change routes, firewall rules and IPs to see exactly where and why traffic gets stopped. Scroll to zoom, drag to pan.</p>
+<div class="lab">
+<div>
+<div class="box"><svg id="cv" viewBox="0 0 1000 640" role="img" aria-label="VPC architecture diagram"></svg>
+<div class="row"><button class="b" data-a="zoomreset">Reset view</button></div>
+<div class="leg"><span><i style="background:var(--ok)"></i>allowed path</span><span><i style="background:var(--bad)"></i>blocked path</span><span><i style="background:var(--cy)"></i>background traffic</span><span><i style="background:var(--ac)"></i>compute</span><span><i style="background:var(--net)"></i>networking</span><span><i style="background:var(--db)"></i>data</span><span><i style="background:#1d3a30"></i>subnet routed to IGW</span></div></div>
+<div class="box" id="log"><span style="color:var(--mu)">Pick a scenario in the Simulate tab and press Send request. The step-by-step log appears here.</span></div>
+</div>
+<div class="box">
+<div class="tabs"><button class="on" data-a="tab" data-v="inspect">Inspect</button><button data-a="tab" data-v="sim">Simulate</button><button data-a="tab" data-v="rules">Firewalls</button><button data-a="tab" data-v="routes">Routes</button></div>
+<div id="tab-inspect" class="tab"></div>
+<div id="tab-sim" class="tab" hidden>
+<p class="sub" style="margin-bottom:8px">Each scenario is evaluated against the live state of the diagram: route tables, public IPs, Security Groups and the NACL.</p>
+<select id="sc" data-c="sc" style="width:100%"></select>
+<div class="row"><button class="b p" data-a="send">Send request</button><button class="b" data-a="reset">Reset everything</button></div>
+<div class="note" id="scnote"></div>
+</div>
+<div id="tab-rules" class="tab" hidden></div>
+<div id="tab-routes" class="tab" hidden></div>
+</div>
+</div>
+</section>
+
+<section id="v-ip" hidden>
+<h2>IP address playground</h2>
+<p class="sub">Stop and start instances, then watch which address changes and which one stays. Elastic IPs are allocated to your account and can be remapped.</p>
+<div id="ipbox"></div>
+</section>
+
+<section id="v-scale" hidden>
+<h2>Virtualization and elasticity</h2>
+<p class="sub">One physical host, a hypervisor on top, and virtual machines carved out of it. Move the traffic slider and compare how each scaling strategy reacts. Assumption: one vCPU serves about 50 requests per second.</p>
+<div class="row"><b>Strategy</b>
+<select id="zm" data-c="zmode"><option value="vertical">Vertical scaling (bigger VM)</option><option value="horizontal">Horizontal scaling (more VMs, manual)</option><option value="auto" selected>Auto Scaling + load balancer</option></select></div>
+<div class="row"><label for="zl"><b>Incoming traffic:</b> <span id="zlv"></span> requests/s</label><input id="zl" type="range" min="0" max="1200" step="10" value="150" data-c="zload" style="flex:1;min-width:180px"></div>
+<div class="row" id="zctl"></div>
+<div class="sc2"><div id="zhost"></div><div id="zinfo"></div></div>
+</section>
+
+<section id="v-cmp" hidden><h2>Comparisons</h2><p class="sub">Side-by-side answers to the questions that usually cause confusion.</p><div id="cmpbox"></div></section>
+
+<section id="v-con" hidden><h2>Concepts</h2><p class="sub">Open a card for the definition, why it exists, what breaks without it, an analogy and a practical use. Where a concept appears in the diagram, you can jump to it.</p><div class="grid" id="conbox"></div></section>
+
+</main>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],NS='http://www.w3.org/2000/svg';
+const init=()=>({rt:{pub:[{d:'10.0.0.0/16',t:'local'},{d:'0.0.0.0/0',t:'igw'}],prv:[{d:'10.0.0.0/16',t:'local'},{d:'0.0.0.0/0',t:'nat'}]},
+sg:{albInet:1,webInet:1,appWeb:1,appAlb:1,appInet:0,dbApp:1,dbInet:0,appEgress:1},nacl:{denyIn:0,noEph:0},
+inst:{pub:{priv:'10.0.1.14',run:1,auto:'54.180.12.77',eip:null,aa:1},app1:{priv:'10.0.11.23',run:1,auto:null,eip:null,aa:0},app2:{priv:'10.0.12.31',run:1,auto:null,eip:null,aa:0}},
+eips:[{ip:'3.110.45.9',to:null}],ran:0,sel:'alb',msg:'',note:''});
+let S=init();
+const NODES={inet:{x:56,y:320,c:'#4fd1e8',t:'Users',n:'Internet'},igw:{x:160,y:320,c:'#a77bff',t:'IGW',n:'Internet GW'},alb:{x:585,y:130,c:'#a77bff',t:'ALB',n:'Load Balancer'},nat:{x:290,y:150,c:'#a77bff',t:'NAT',n:'NAT Gateway'},pub:{x:440,y:235,c:'#ff9900',t:'EC2',n:'Public EC2'},app1:{x:300,y:430,c:'#ff9900',t:'EC2',n:'Node.js #1'},app2:{x:700,y:430,c:'#ff9900',t:'EC2',n:'Node.js #2'},db:{x:440,y:525,c:'#5b8def',t:'RDS',n:'PostgreSQL'},redis:{x:840,y:525,c:'#5b8def',t:'Redis',n:'Redis'}};
+const EDGES=[['inet','igw'],['igw','pub'],['igw','alb'],['alb','app1'],['alb','app2'],['pub','app1'],['app1','db'],['app2','db'],['app2','redis'],['app1','redis'],['app1','nat'],['nat','igw']];
+const INFO={
+inet:{d:'The public internet: browsers, mobile apps and API clients outside your VPC.',r:'Starts requests. It can only reach resources that have a public IP, a route through the IGW and firewalls that allow it.',rel:'Enters the VPC only through the Internet Gateway.',cfg:()=>'Source: any public IPv4 address.'},
+igw:{d:'Internet Gateway: the VPC’s door to the internet. Horizontally scaled and managed by AWS.',r:'Carries traffic for subnets whose route table points 0.0.0.0/0 at it, and performs 1:1 NAT between an instance’s private IP and its public or Elastic IP.',rel:'Connects the internet to the ALB and the public EC2, and carries the NAT Gateway’s outbound traffic.',cfg:()=>'Attached to the VPC. Referenced by: '+['pub','prv'].filter(k=>S.rt[k].some(r=>r.t==='igw')).map(k=>k==='pub'?'public route table':'private route table').join(', ')||'no route table'},
+alb:{d:'Application Load Balancer, layer 7. Has nodes in both public subnets.',r:'Terminates HTTP/HTTPS, health-checks targets and spreads requests across the Node.js instances in both AZs.',rel:'Receives from the IGW, forwards to Node.js #1 and #2 on port 3000. Their Security Group must allow the ALB’s Security Group.',cfg:()=>`Internet-facing, subnets in AZ A and B. Inbound 443 from 0.0.0.0/0: ${S.sg.albInet?'allowed':'<b class=warn>removed</b>'}. App SG accepts sg-alb: ${S.sg.appAlb?'yes':'<b class=warn>no</b>'}.`},
+nat:{d:'NAT Gateway, a managed gateway that lives in a public subnet.',r:'Lets private instances start outbound connections (package updates, third-party APIs) by rewriting their source address to its Elastic IP. Nothing on the internet can start a connection inward through it.',rel:'Private route table: 0.0.0.0/0 → NAT. NAT’s own subnet must route 0.0.0.0/0 → IGW. Use one NAT per AZ for high availability (only AZ A is drawn).',cfg:()=>`Elastic IP 3.108.20.44. Private subnets using it: ${S.rt.prv.some(r=>r.t==='nat')?'yes':'<b class=warn>no route points to it</b>'}.`},
+pub:{d:'An EC2 instance in a public subnet with a public IP, such as a bastion or edge proxy.',r:'Reachable from the internet when routing, public IP and Security Group all allow it.',rel:'Reaches the private Node.js instances over the local route (needs sg-web allowed on their SG).',cfg:()=>instCfg('pub')+` Inbound 443 from 0.0.0.0/0: ${S.sg.webInet?'allowed':'closed'}.`},
+app1:{d:'Node.js backend on EC2 in a private subnet (AZ A).',r:'Runs the API. Has no public IP and no route from the internet, so it can only be reached through the ALB or from inside the VPC.',rel:'ALB → :3000. Calls PostgreSQL :5432 and Redis :6379. Outbound internet goes through the NAT Gateway.',cfg:()=>instCfg('app1')+` Inbound 3000 from: sg-alb ${S.sg.appAlb?'✔':'✘'}, sg-web ${S.sg.appWeb?'✔':'✘'}, 0.0.0.0/0 ${S.sg.appInet?'<b class=warn>✔ (accidental)</b>':'✘'}. Outbound all: ${S.sg.appEgress?'yes':'no'}.`},
+app2:{d:'Node.js backend on EC2 in a private subnet (AZ B).',r:'Same role as #1 in the second Availability Zone, so one AZ failing does not take the API down.',rel:'Same security groups as #1. Shares the database and cache.',cfg:()=>instCfg('app2')},
+db:{d:'RDS PostgreSQL, a managed database. Private subnet, not publicly accessible.',r:'Stores data. AWS handles patching, backups and failover. It never needs to be reachable from the internet.',rel:'Accepts :5432 only from the app Security Group.',cfg:()=>`Private IP 10.0.11.80, no public IP. Inbound 5432 from sg-app: ${S.sg.dbApp?'allowed':'<b class=warn>removed</b>'}. From 0.0.0.0/0: ${S.sg.dbInet?'<b class=warn>allowed (accidental)</b>':'no'}.`},
+redis:{d:'Redis server (for example ElastiCache) in a private subnet.',r:'In-memory cache or session store with sub-millisecond reads.',rel:'Accepts :6379 from the app Security Group.',cfg:()=>'Private IP 10.0.12.90, no public IP.'}};
+const SCN=[
+{n:'Internet → public EC2',p:['inet','igw','pub'],k:'in',h:'Needs a public IP, an IGW route, and an inbound SG rule.'},
+{n:'Internet → private EC2',p:['inet','igw','app1'],k:'in',h:'No public IP and no IGW route. Try giving it an Elastic IP and an IGW route to see the next layer fail.'},
+{n:'Internet → PostgreSQL',p:['inet','igw','db'],k:'in',h:'Even with 0.0.0.0/0 on port 5432, there is no network path.'},
+{n:'Public EC2 → private EC2',p:['pub','app1'],k:'vpc',h:'Uses the local route; the app SG must allow sg-web.'},
+{n:'EC2 → PostgreSQL',p:['app1','db'],k:'vpc',h:'Local route plus a DB SG rule for sg-app.'},
+{n:'Private EC2 → internet, without NAT Gateway',p:['app1','igw','inet'],k:'out',noNat:1,h:'Simulation override: the private route table is evaluated as if its NAT route did not exist.'},
+{n:'Private EC2 → internet, with NAT Gateway',p:['app1','nat','igw','inet'],k:'out',h:'Uses the live private route table. Delete or change its default route to break it.'},
+{n:'Internet → Load Balancer → EC2',p:['inet','igw','alb','app1'],k:'lb',h:'The public ALB accepts the request and forwards it to a private target.'}];
+const PRIV={pub:'10.0.1.14',app1:'10.0.11.23',app2:'10.0.12.31',db:'10.0.11.80'};
+/* CIDR + longest prefix match */
+const ip2n=ip=>ip.split('.').reduce((a,b)=>a*256+ +b,0);
+function parseC(c){const m=/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec((c||'').trim());if(!m)return null;if(m[1].split('.').some(x=>+x>255)||+m[2]>32)return null;const p=+m[2],sz=2**(32-p);return{b:Math.floor(ip2n(m[1])/sz)*sz,p,sz}}
+const inC=(c,ip)=>{const n=ip2n(ip);return n>=c.b&&n<c.b+c.sz};
+function lookup(rt,ip){const all=rt.filter(r=>{const c=parseC(r.d);return c&&inC(c,ip)});let best=null;all.forEach(r=>{if(!best||parseC(r.d).p>parseC(best.d).p)best=r});return{best,all}}
+const tn={local:'Local',igw:'Internet Gateway',nat:'NAT Gateway',blackhole:'Blackhole'};
+const instCfg=k=>{const i=S.inst[k];return `${i.run?'Running':'<b class=warn>Stopped</b>'}. Private IP ${i.priv}. Public IP: ${i.eip?i.eip+' (Elastic)':i.auto&&i.run?i.auto+' (auto-assigned)':'none'}.`};
+/* Request engine */
+function run(sc){
+const L=[],P=sc.p,I=S.inst,sg=S.sg,N=k=>NODES[k].n;
+const ok=(n,m)=>L.push({n,s:1,m}),bad=(n,l,m)=>{L.push({n,s:0,l,m});return{L,blocked:n,layer:l}},done=(n,m)=>{L.push({n,s:1,m});return{L,blocked:null}};
+const rtOf=n=>(n==='pub'||n==='alb'||n==='nat')?S.rt.pub:S.rt.prv;
+const eph='The request got in, but the reply leaves on an ephemeral port and the Network ACL has no rule allowing it. Network ACLs are stateless: return traffic needs its own rule. A Security Group would have allowed the reply automatically.';
+const denyIn='A Network ACL rule on this subnet denies the inbound traffic before it reaches the instance’s Security Group.';
+if(sc.k==='in'){
+const T=P[2],i=I[T],ip=T==='db'?null:(i.eip||i.auto),key={pub:'webInet',app1:'appInet',db:'dbInet'}[T];
+ok('inet',`Client opens a TCP connection to ${ip||PRIV[T]+' (a private address)'}.`);
+if(!ip)return bad('igw','Missing public IP',`${N(T)} has only the private IP ${PRIV[T]}. Private ranges are not routable on the internet and the IGW only maps addresses that have a public or Elastic IP, so the packet never arrives. ${sg[key]?'Its Security Group allows 0.0.0.0/0, but SG rules are never evaluated because there is no route or address to reach it: that is the difference between “no path” and “a path but no permission”.':''}`);
+ok('igw',`IGW maps ${ip} ↔ ${PRIV[T]} (1:1 NAT).`);
+if(!i.run)return bad(T,'Instance stopped',`${N(T)} is stopped, so nothing answers the connection.`);
+const r=lookup(rtOf(T),'8.8.8.8').best;
+if(!r||r.t!=='igw')return bad(T,'Routing',`The subnet’s route table has no 0.0.0.0/0 → Internet Gateway (best match for the reply path: ${r?tn[r.t]:'none'}). The reply cannot get back to the internet, so the subnet is not public.`+(T!=='pub'?' Note that it also has to have a public IP.':''));
+ok(T,'Route table has 0.0.0.0/0 → IGW, so replies can leave.');
+if(S.nacl.denyIn)return bad(T,'Network ACL',denyIn);
+if(!sg[key])return bad(T,'Security Group',`${N(T)}’s Security Group has no inbound rule allowing this source. Routing and IP are fine, but there is no permission.`);
+ok(T,'Network ACL and Security Group allow the traffic.');
+if(S.nacl.noEph)return bad(T,'Network ACL',eph);
+return done(T,'Delivered. The reply returns automatically because Security Groups are stateful.'+(T!=='pub'?' This instance is now exposed to the internet.':''));}
+if(sc.k==='vpc'){
+const s=P[0],d=P[1],dip=PRIV[d];
+if(!I[s].run)return bad(s,'Instance stopped','The source instance is stopped.');
+ok(s,`${N(s)} sends a packet to ${dip}.`);
+if(sg&&s==='app1'&&!sg.appEgress)return bad(s,'Security Group','The app Security Group has no outbound rule for this traffic. Outbound rules are evaluated for new connections.');
+const r=lookup(rtOf(s),dip);
+if(!r.best||r.best.t!=='local')return bad(s,'Routing',`Longest-prefix match for ${dip} is ${r.best?r.best.d+' → '+tn[r.best.t]:'nothing'}, not the local route, so the packet never reaches the destination subnet.`);
+ok(s,`Route lookup: ${r.best.d} → Local (most specific match).`);
+if(S.nacl.denyIn)return bad(d,'Network ACL',denyIn);
+const key=s==='pub'?'appWeb':'dbApp';
+if(I[d]&&!I[d].run)return bad(d,'Instance stopped','The destination is stopped.');
+if(!sg[key])return bad(d,'Security Group',s==='pub'?'The app Security Group does not allow port 3000 from sg-web. The route exists but nothing grants permission.':'The database Security Group does not allow port 5432 from sg-app. The route exists but nothing grants permission.');
+ok(d,'Network ACL and Security Group allow the traffic.');
+if(S.nacl.noEph)return bad(d,'Network ACL',eph);
+return done(d,'Delivered. The reply is allowed automatically because Security Groups are stateful.');}
+if(sc.k==='out'){
+const a='app1';
+if(!I[a].run)return bad(a,'Instance stopped','The instance is stopped.');
+ok(a,'Node.js #1 calls api.example.com (8.8.8.8).');
+if(!sg.appEgress)return bad(a,'Security Group','The Security Group has no outbound rule for this traffic.');
+const rt=sc.noNat?S.rt.prv.filter(r=>r.t!=='nat'):S.rt.prv,r=lookup(rt,'8.8.8.8').best;
+if(!r)return bad(a,'Routing',`No route matches 8.8.8.8. Only 10.0.0.0/16 → Local applies, so the packet is dropped inside the subnet. ${sc.noNat?'This is the private subnet without a NAT Gateway: it can talk inside the VPC but has no way out.':''}`);
+if(r.t==='blackhole')return bad(a,'Routing',`The best match ${r.d} → Blackhole silently drops the packet.`);
+if(r.t==='local')return bad(a,'Routing','Only local routes match, so the packet stays inside the VPC.');
+if(r.t==='igw'){const ip=I[a].eip||I[a].auto;if(!ip)return bad('igw','Missing public IP','The route sends traffic to the IGW, but the instance has no public or Elastic IP, so the IGW has nothing to translate its source to and drops it. A route to an IGW alone is not enough.');ok(a,'Route: 0.0.0.0/0 → IGW.');ok('igw',`IGW translates the source ${PRIV[a]} → ${ip}.`);if(S.nacl.noEph)return bad(a,'Network ACL','The reply comes back to an ephemeral port that the Network ACL does not allow inbound. '+eph);return done('inet','Delivered directly through the IGW. The instance is effectively public.');}
+ok(a,'Route: 0.0.0.0/0 → NAT Gateway.');
+const pr=lookup(S.rt.pub,'8.8.8.8').best;
+if(!pr||pr.t!=='igw')return bad('nat','Routing','The NAT Gateway is in a public subnet whose route table has no 0.0.0.0/0 → IGW, so it cannot forward anything to the internet.');
+ok('nat','NAT replaces the source with its Elastic IP 3.108.20.44 and remembers the connection.');
+ok('igw','IGW forwards the packet to the internet.');
+if(S.nacl.noEph)return bad(a,'Network ACL','The reply returns inbound to an ephemeral port that the Network ACL does not allow. '+eph);
+return done('inet','Delivered. The reply returns to the NAT, which maps it back to the instance. No connection could have been started from the internet.');}
+/* lb */
+const t=I.app1.run?'app1':I.app2.run?'app2':null;
+ok('inet','Client opens HTTPS to the ALB’s DNS name.');
+const r=lookup(S.rt.pub,'8.8.8.8').best;
+if(!r||r.t!=='igw')return bad('igw','Routing','The ALB’s subnets have no 0.0.0.0/0 → IGW route, so the load balancer is not reachable from the internet.');
+ok('igw','IGW delivers to the ALB’s public addresses.');
+if(S.nacl.denyIn)return bad('alb','Network ACL',denyIn);
+if(!sg.albInet)return bad('alb','Security Group','The ALB’s Security Group has no inbound rule for 443 from 0.0.0.0/0, so connections are dropped.');
+ok('alb','ALB accepts the connection and terminates TLS.');
+if(!t)return bad('alb','No healthy targets','Both instances are stopped, so the ALB returns 503.');
+ok('alb',`ALB health checks pick ${N(t)} (private IP ${PRIV[t]}).`);
+if(!sg.appAlb)return bad(t,'Security Group','The app Security Group has no inbound rule for port 3000 from sg-alb. The ALB can route to it but is not permitted.');
+if(S.nacl.noEph)return bad(t,'Network ACL',eph);
+return done(t,`Delivered. The private instance served a public request without having a public IP: the ALB is the only exposed component.`);}
+/* SVG */
+const svg=$('#cv');
+function sub(id,x,y,w,h){return `<rect id="${id}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#12202b" stroke="#2b3b50"/><text id="${id}t" x="${x+10}" y="${y+17}" font-size="11" fill="#8fa3ba"></text>`}
+function build(){
+let h='<defs></defs><rect x="125" y="15" width="855" height="605" rx="12" fill="none" stroke="#4fd1e8" stroke-width="1.5"/><text x="140" y="36" font-size="13" fill="#4fd1e8" font-weight="600">VPC 10.0.0.0/16</text>';
+h+='<rect x="215" y="50" width="355" height="550" rx="10" fill="none" stroke="#8fa3ba" stroke-dasharray="6 4"/><text x="228" y="68" font-size="11" fill="#8fa3ba">Availability Zone A</text><rect x="600" y="50" width="370" height="550" rx="10" fill="none" stroke="#8fa3ba" stroke-dasharray="6 4"/><text x="612" y="68" font-size="11" fill="#8fa3ba">Availability Zone B</text>';
+h+=sub('s-pa',228,80,330,235)+sub('s-va',228,335,330,250)+sub('s-pb',612,80,346,235)+sub('s-vb',612,335,346,250);
+h+='<text x="625" y="300" font-size="10" fill="#6a7e95">NAT Gateway, public EC2 and more would be duplicated here for full HA</text>';
+EDGES.forEach(([a,b])=>{const A=NODES[a],B=NODES[b];h+=`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke="#3a4d66" stroke-width="1.5" stroke-dasharray="3 4"/>`});
+h+='<g id="amb"></g><g id="ov"></g>';
+for(const k in NODES){const n=NODES[k];h+=`<g class="node" id="n-${k}" data-a="inspect" data-v="${k}" transform="translate(${n.x},${n.y})"><title>${n.n}: click to inspect</title><rect class="bx" x="-44" y="-26" width="88" height="52" rx="8"/><rect x="-44" y="-26" width="5" height="52" rx="2" fill="${n.c}"/><text y="-9" font-size="10" font-weight="700" fill="${n.c}">${n.t}</text><text y="6" font-size="11">${n.n}</text><text id="sb-${k}" y="20" font-size="9" fill="#8fa3ba"></text></g>`}
+svg.innerHTML=h;}
+const vb={x:0,y:0,w:1000,h:640};let drag=null,moved=false;
+const setVB=()=>svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect(),nw=Math.min(1600,Math.max(300,vb.w*(e.deltaY>0?1.12:.89))),f=nw/vb.w,mx=vb.x+(e.clientX-r.left)/r.width*vb.w,my=vb.y+(e.clientY-r.top)/r.height*vb.h;vb.x=mx-(mx-vb.x)*f;vb.y=my-(my-vb.y)*f;vb.w=nw;vb.h*=f;setVB()},{passive:false});
+svg.addEventListener('pointerdown',e=>{drag={sx:e.clientX,sy:e.clientY,vx:vb.x,vy:vb.y};moved=false});
+addEventListener('pointermove',e=>{if(!drag)return;const r=svg.getBoundingClientRect(),dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(Math.abs(dx)+Math.abs(dy)>5)moved=true;if(moved){vb.x=drag.vx-dx/r.width*vb.w;vb.y=drag.vy-dy/r.height*vb.h;setVB()}});
+addEventListener('pointerup',()=>{drag=null});
+/* Rendering */
+function subStyle(id,rt,name,cidr){const d=lookup(rt,'8.8.8.8').best,e=$('#'+id),t=$('#'+id+'t');let tier,f,s;
+if(d&&d.t==='igw'){tier='PUBLIC (default route → IGW)';f='#12281f';s='#2f7a5b'}else if(d&&d.t==='nat'){tier='private (egress via NAT)';f='#1c1a2e';s='#4b3f7a'}else if(d){tier='default route → '+tn[d.t];f='#2a1a20';s='#7a3f4b'}else{tier='private (isolated, no default route)';f='#12202b';s='#2b3b50'}
+e.setAttribute('fill',f);e.setAttribute('stroke',s);t.textContent=`${name} ${cidr} · ${tier}`}
+function render(){
+subStyle('s-pa',S.rt.pub,'Subnet','10.0.1.0/24');subStyle('s-pb',S.rt.pub,'Subnet','10.0.2.0/24');subStyle('s-va',S.rt.prv,'Subnet','10.0.11.0/24');subStyle('s-vb',S.rt.prv,'Subnet','10.0.12.0/24');
+for(const k of ['pub','app1','app2']){const i=S.inst[k],ip=i.eip||i.auto;$('#sb-'+k).textContent=i.run?(ip?ip:'private only'):'stopped';$('#n-'+k).classList.toggle('off',!i.run)}
+$('#sb-inet').textContent='any public IPv4';$('#sb-igw').textContent='vpc-attached';$('#sb-alb').textContent='internet-facing';$('#sb-nat').textContent='3.108.20.44';$('#sb-db').textContent='10.0.11.80';$('#sb-redis').textContent='10.0.12.90';
+$$('.node').forEach(n=>n.classList.toggle('sel',n.id==='n-'+S.sel));
+const k=S.sel,f=INFO[k];$('#tab-inspect').innerHTML=`<h3>${NODES[k].n}</h3><p>${f.d}</p><h4>Responsibility</h4><p>${f.r}</p><h4>Current configuration</h4><p>${f.cfg()}</p><h4>Relationships</h4><p>${f.rel}</p>`+(['pub','app1','app2'].includes(k)?`<div class="row"><button class="b" data-a="toggle" data-v="${k}">${S.inst[k].run?'Stop':'Start'} instance</button></div>`:'');
+$('#scnote').innerHTML=SCN[+$('#sc').value||0].h;
+const ck=(g,key,t,d,w)=>`<label class="ck"><input type="checkbox" data-c="tog" data-v="${g}.${key}" ${S[g][key]?'checked':''}><span>${t}<small>${d}</small></span></label>`;
+$('#tab-rules').innerHTML=`<h4>Security Groups (stateful, allow rules only)</h4>`+ck('sg','albInet','ALB: inbound 443 from 0.0.0.0/0','Public web entry point.')+ck('sg','webInet','Public EC2: inbound 443 from 0.0.0.0/0','Reachable web server.')+ck('sg','appAlb','App: inbound 3000 from sg-alb','Lets the load balancer reach the Node.js servers.')+ck('sg','appWeb','App: inbound 3000 from sg-web','Lets the public EC2 call the backend.')+ck('sg','appInet','<span class=warn>App: inbound 3000 from 0.0.0.0/0</span>','The classic accident.')+ck('sg','dbApp','DB: inbound 5432 from sg-app','Backends can query PostgreSQL.')+ck('sg','dbInet','<span class=warn>DB: inbound 5432 from 0.0.0.0/0</span>','Another accident.')+ck('sg','appEgress','App: outbound all traffic','Default egress rule. Remove to see outbound filtering.')+`<h4>Network ACL (stateless, subnet level)</h4>`+ck('nacl','denyIn','Deny inbound traffic to the target subnet','An explicit deny rule that Security Groups cannot express.')+ck('nacl','noEph','Remove the ephemeral-port rule (1024–65535)','The request passes, the reply is blocked: statelessness in action.')+`<div class="row"><button class="b" data-a="demoNacl">Demo: stateless NACL</button><button class="b" data-a="demoLeak">Demo: open 0.0.0.0/0 by accident</button><button class="b" data-a="demoExpose">Demo: really exposed</button></div><div class="note">${S.note||'<b>No route vs. no permission.</b> A private instance has no route or public IP from the internet: the packet never arrives, so its Security Group is irrelevant. A public instance has a route but still needs a Security Group rule: the packet arrives and is rejected. Routing decides where traffic can go; Security Groups decide whether it is allowed.'}</div>`;
+const rtb=(k,l)=>`<h4>${l}</h4><table class="t">${S.rt[k].map((r,i)=>`<tr><td>${r.d}</td><td>${tn[r.t]}</td><td>${r.t==='local'?'<i style="color:var(--mu)">fixed</i>':`<button class="b" data-a="rm" data-v="${k},${i}">Remove</button>`}</td></tr>`).join('')}</table><div class="row"><input type="text" id="d-${k}" placeholder="10.0.11.0/24" size="14" aria-label="Destination CIDR"><select id="t-${k}"><option value="igw">Internet Gateway</option><option value="nat">NAT Gateway</option><option value="blackhole">Blackhole</option></select><button class="b" data-a="add" data-v="${k}">Add route</button></div>`;
+$('#tab-routes').innerHTML=rtb('pub','Public subnets route table')+rtb('prv','Private subnets route table')+`<div class="note" id="rterr" hidden></div><h4>Longest prefix match</h4><p class="sub" style="font-size:13px">When several routes match a destination, AWS picks the most specific one (largest prefix length). 10.0.11.23 matches both 10.0.0.0/16 and 0.0.0.0/0, so /16 wins. Try adding 10.0.11.0/24 → Blackhole.</p><div class="row"><input type="text" id="lk" value="10.0.11.23" size="14" aria-label="IP to look up"><button class="b" data-a="lookup">Look up</button></div><div id="lkr"></div>`;
+renderIP();}
+function renderIP(){
+const rows=Object.keys(S.inst).map(k=>{const i=S.inst[k];return `<tr><td>${NODES[k].n}</td><td>${i.run?'Running':'Stopped'}</td><td>${i.priv}</td><td>${i.eip?i.eip+' <b style="color:var(--ac)">Elastic</b>':i.auto&&i.run?i.auto+' (auto)':'—'}</td><td><button class="b" data-a="toggle" data-v="${k}">${i.run?'Stop':'Start'}</button></td></tr>`}).join('');
+const opts=Object.keys(S.inst).map(k=>`<option value="${k}">${NODES[k].n}</option>`).join('');
+$('#ipbox').innerHTML=`<div class="wide"><table class="t"><tr><th>Instance</th><th>State</th><th>Private IP (primary)</th><th>Public IP</th><th></th></tr>${rows}</table></div>
+<div class="note">Only the public subnet auto-assigns a public IP. Stop and start the Public EC2: its auto-assigned public IP is released and a new one is chosen, while the private IP never changes. An Elastic IP survives stop and start. Associating an Elastic IP replaces an instance’s auto-assigned public IP.</div>
+<h3>Elastic IPs</h3><div class="wide"><table class="t"><tr><th>Address</th><th>Associated with</th><th>Actions</th></tr>${S.eips.map((e,i)=>`<tr><td>${e.ip}</td><td>${e.to?NODES[e.to].n:'not associated'}</td><td><div class="row" style="margin:0"><select id="ei-${i}">${opts}</select><label><input type="checkbox" id="re-${i}"> allow reassociation</label><button class="b" data-a="assoc" data-v="${i}">Associate</button><button class="b" data-a="disassoc" data-v="${i}" ${e.to?'':'disabled'}>Disassociate</button></div></td></tr>`).join('')}</table></div>
+<div class="row"><button class="b p" data-a="alloc">Allocate new Elastic IP</button></div>
+<div class="note" id="ipmsg" ${S.msg?'':'hidden'}>${S.msg}</div>
+<h4>Try these</h4><p class="sub">1. Associate the same Elastic IP with a second instance without the reassociation box ticked, and read the error. 2. Tick it and the address moves, it is not duplicated. 3. Disassociate it from the Public EC2: it ends up with no public IP until it is stopped and started.</p>
+<h4>Network Load Balancer static addresses</h4><p class="sub">An NLB gets one static IP per enabled Availability Zone, taken from that subnet automatically or from an Elastic IP you provide. A three-AZ NLB therefore has three fixed addresses you can put on a partner’s allow-list. An ALB has no static IPs: its addresses change as it scales, so you use its DNS name.</p>`}
+/* Request animation */
+let anim=0;
+function animate(res){
+const my=++anim,ov=$('#ov');ov.innerHTML='';$$('.node').forEach(n=>n.classList.remove('okn','badn'));
+const pts=[];res.L.forEach(s=>{if(pts[pts.length-1]!==s.n)pts.push(s.n)});
+const mark=(n,bad)=>$('#n-'+n).classList.add(bad?'badn':'okn');
+const dot=document.createElementNS(NS,'circle');dot.setAttribute('r',7);dot.setAttribute('fill','#fff');dot.setAttribute('cx',NODES[pts[0]].x);dot.setAttribute('cy',NODES[pts[0]].y);
+const fin=()=>{dot.setAttribute('fill',res.blocked?'#ff5d6c':'#3ddc97');if(res.blocked)mark(pts[pts.length-1],1)};
+ov.appendChild(dot);mark(pts[0]);let i=0;
+const go=()=>{if(my!==anim)return;if(i>=pts.length-1){fin();return}
+const a=NODES[pts[i]],b=NODES[pts[i+1]],last=i+1===pts.length-1,col=res.blocked&&last?'#ff5d6c':'#3ddc97',ln=document.createElementNS(NS,'line');
+['x1','y1','x2','y2'].forEach((k,j)=>ln.setAttribute(k,[a.x,a.y,a.x,a.y][j]));ln.setAttribute('stroke',col);ln.setAttribute('stroke-width',3.5);ov.insertBefore(ln,dot);
+const t0=performance.now(),D=matchMedia('(prefers-reduced-motion:reduce)').matches?1:650;
+const f=t=>{if(my!==anim)return;const p=Math.min(1,(t-t0)/D),x=a.x+(b.x-a.x)*p,y=a.y+(b.y-a.y)*p;dot.setAttribute('cx',x);dot.setAttribute('cy',y);ln.setAttribute('x2',x);ln.setAttribute('y2',y);if(p<1)requestAnimationFrame(f);else{if(!(res.blocked&&last))mark(pts[i+1]);i++;go()}};requestAnimationFrame(f)};
+go();}
+function showLog(sc,res){
+$('#log').innerHTML=`<h3>${sc.n}</h3><div class="vd ${res.blocked?'bad':'ok'}">${res.blocked?`Blocked at ${NODES[res.blocked].n}. Cause: ${res.layer}`:'Delivered ✔'}</div><ol>${res.L.map((s,i)=>`<li class="${s.s?'ok':'bad'}"><b>${i+1}. ${NODES[s.n].n}</b>${s.s?'':`<span class="chip">${s.l}</span>`}<br>${s.m}</li>`).join('')}</ol>`}
+/* Ambient packets */
+const LOOPS=[['inet','igw','alb','app1','db'],['alb','app2','redis'],['app1','nat','igw','inet'],['igw','pub']];
+const amb=LOOPS.map((p,i)=>({p,d:i*90,dot:null}));
+function ambOn(i){const pu=lookup(S.rt.pub,'8.8.8.8').best,pr=lookup(S.rt.prv,'8.8.8.8').best;if(i===2)return pr&&pr.t==='nat';if(i===3)return S.inst.pub.run&&pu&&pu.t==='igw';return pu&&pu.t==='igw'}
+function posAt(p,d){const segs=[];let tot=0;for(let i=0;i<p.length-1;i++){const a=NODES[p[i]],b=NODES[p[i+1]],l=Math.hypot(b.x-a.x,b.y-a.y);segs.push([a,b,l]);tot+=l}d%=tot;for(const[a,b,l]of segs){if(d<=l)return[a.x+(b.x-a.x)*d/l,a.y+(b.y-a.y)*d/l];d-=l}return[0,0]}
+function startAmb(){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;const g=$('#amb');amb.forEach(a=>{a.dot=document.createElementNS(NS,'circle');a.dot.setAttribute('r',4);a.dot.setAttribute('fill','#4fd1e8');a.dot.setAttribute('opacity',.75);g.appendChild(a.dot)});let t0=performance.now();const f=t=>{const dt=(t-t0)/1000;t0=t;amb.forEach((a,i)=>{const on=ambOn(i);a.dot.style.display=on?'':'none';if(on){a.d+=70*dt;const[x,y]=posAt(a.p,a.d);a.dot.setAttribute('cx',x);a.dot.setAttribute('cy',y)}});requestAnimationFrame(f)};requestAnimationFrame(f)}
+/* Actions */
+function changed(){render();if(S.ran)act.send()}
+function setDefault(k,t){const r=S.rt[k].find(r=>r.d==='0.0.0.0/0');if(r)r.t=t;else S.rt[k].push({d:'0.0.0.0/0',t})}
+function allocEip(){const ip='13.'+(200+Math.floor(Math.random()*50))+'.'+Math.floor(Math.random()*240+5)+'.'+Math.floor(Math.random()*240+5),e={ip,to:null};S.eips.push(e);return e}
+function assoc(e,k,re){const i=S.inst[k];
+if(e.to===k)return `${e.ip} is already associated with ${NODES[k].n}.`;
+if(i.eip)return `${NODES[k].n} already has ${i.eip} on its primary private IP. Each private IP can hold one Elastic IP; a second would need a secondary private IP on another network interface.`;
+if(e.to&&!re)return `Not allowed: ${e.ip} is already associated with ${NODES[e.to].n}. An Elastic IP maps to exactly one private IP of one network interface at a time, otherwise the IGW could not know which instance should receive the traffic. Tick “allow reassociation” to move it instead.`;
+let m='';if(e.to){S.inst[e.to].eip=null;m=`Moved ${e.ip} from ${NODES[e.to].n} to ${NODES[k].n}. The old instance lost that public address immediately. `}
+e.to=k;i.eip=e.ip;i.auto=null;return m+`${e.ip} is now the public IP of ${NODES[k].n}.`}
+const act={
+view(v){$$('main section').forEach(s=>s.hidden=s.id!=='v-'+v);$$('nav .nb').forEach(b=>b.classList.toggle('on',b.dataset.v===v))},
+tab(v){$$('.tab').forEach(t=>t.hidden=t.id!=='tab-'+v);$$('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))},
+inspect(v){if(moved){moved=false;return}S.sel=v;act.tab('inspect');render()},
+show(v){act.view('lab');act.inspect(v)},
+zoomreset(){Object.assign(vb,{x:0,y:0,w:1000,h:640});setVB()},
+send(){S.ran=1;const sc=SCN[+$('#sc').value||0],res=run(sc);animate(res);showLog(sc,res)},
+reset(){const sc=$('#sc').value;S=init();$('#sc').value=sc;render();$('#log').innerHTML='State reset. Pick a scenario and send a request.';$('#ov').innerHTML='';$$('.node').forEach(n=>n.classList.remove('okn','badn'))},
+toggle(v){const i=S.inst[v];i.run=i.run?0:1;if(!i.run)i.auto=null;else if(i.aa&&!i.eip)i.auto='54.'+(160+Math.floor(Math.random()*90))+'.'+Math.floor(Math.random()*240+5)+'.'+Math.floor(Math.random()*240+5);changed()},
+rm(v){const[k,i]=v.split(',');S.rt[k].splice(+i,1);changed()},
+add(k){const d=$('#d-'+k).value.trim(),t=$('#t-'+k).value,er=$('#rterr');er.hidden=false;
+if(!parseC(d)){er.textContent='Enter a valid CIDR such as 10.0.11.0/24.';return}
+if(S.rt[k].some(r=>r.d===parseC(d).p+'' && false)||S.rt[k].some(r=>r.d===d)){er.textContent='A route for '+d+' already exists. Remove it first: a destination can have only one target.';return}
+S.rt[k].push({d,t});er.hidden=true;changed()},
+lookup(){const ip=$('#lk').value.trim();if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)){$('#lkr').innerHTML='<div class=note>Enter an IPv4 address.</div>';return}
+$('#lkr').innerHTML=['pub','prv'].map(k=>{const r=lookup(S.rt[k],ip);return `<div class="note"><b>${k==='pub'?'Public':'Private'} table, destination ${ip}</b><br>${r.all.length?r.all.map(x=>`${x.d} → ${tn[x.t]} (/${parseC(x.d).p})${x===r.best?' <b style="color:var(--ok)">← wins, longest prefix</b>':''}`).join('<br>'):'No route matches: the packet is dropped.'}</div>`}).join('')},
+assoc(v){S.msg=assoc(S.eips[+v],$('#ei-'+v).value,$('#re-'+v).checked);changed()},
+disassoc(v){const e=S.eips[+v];if(!e.to)return;S.inst[e.to].eip=null;S.msg=`${e.ip} was disassociated from ${NODES[e.to].n}. That instance now has no public IP until it is stopped and started (and only if its subnet auto-assigns one).`;e.to=null;changed()},
+alloc(){const e=allocEip();S.msg=`Allocated ${e.ip}. It belongs to your account but does nothing until associated. Allocated but unused public IPv4 addresses are still billed.`;changed()},
+demoNacl(){S.nacl.noEph=1;$('#sc').value=3;S.note='<b>Stateless demo.</b> The request from the public EC2 to the private EC2 now passes the Security Group, but the Network ACL has no rule for the reply’s ephemeral port, so it is blocked on the way back. Security Groups remember connections; NACLs do not. Untick the NACL option to restore it.';changed();act.send()},
+demoLeak(){S.sg.appInet=1;S.sg.dbInet=1;$('#sc').value=2;S.note='<b>Accidental 0.0.0.0/0.</b> Both the app and database Security Groups now allow the whole internet, yet Internet → PostgreSQL is still blocked at the IGW: there is no public IP and no route. The mistake is dangerous only if another layer is also wrong. That is why private subnets and Security Groups are layered defences.';S.ran=1;changed();act.send()},
+demoExpose(){S.sg.appInet=1;const e=S.eips.find(x=>!x.to)||allocEip();S.msg=assoc(e,'app1',1);setDefault('prv','igw');$('#sc').value=1;S.note='<b>Now it is really exposed.</b> Three things were changed together: the Security Group allows 0.0.0.0/0, the private route table’s default route points to the IGW, and the instance got an Elastic IP. Remove any one of them and the request is blocked again. Note the NAT scenario also changes because the default route moved.';S.ran=1;changed();act.send()}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&act[b.dataset.a])act[b.dataset.a](b.dataset.v)});
+document.addEventListener('change',e=>{const c=e.target.closest('[data-c]');if(!c)return;const v=c.dataset.c;
+if(v==='tog'){const[g,k]=c.dataset.v.split('.');S[g][k]=c.checked?1:0;S.note='';changed()}
+else if(v==='sc'){S.ran=0;render()}
+else if(v==='zmode'){Z.mode=c.value;Z.vms=Z.mode==='horizontal'?2:1;Z.vcpu=2;Z.low=0;Z.ev=[];zr()}});
+$('#zl').addEventListener('input',e=>{Z.load=+e.target.value;zr()});
+/* Scale simulator */
+const Z={mode:'auto',load:150,vms:1,vcpu:2,low:0,ev:[]};
+const zlog=m=>{Z.ev.unshift(m);Z.ev=Z.ev.slice(0,6)};
+const zact={vc:n=>{Z.vcpu=n;zlog(`Resized the VM to ${n} vCPU (requires a stop and start, so there is downtime).`);zr()},vp:()=>{Z.vms=Math.min(12,Z.vms+1);zr()},vm:()=>{Z.vms=Math.max(1,Z.vms-1);zr()}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-z]');if(b)zact[b.dataset.z](+b.dataset.n)});
+function zr(){
+$('#zlv').textContent=Z.load;const cap=Z.vms*Z.vcpu*50,drop=Math.max(0,Z.load-cap),util=Math.min(100,Math.round(Z.load/cap*100));
+let used=0,vm='',spill='';for(let i=0;i<Z.vms;i++){const on=used+Z.vcpu<=16,h=`<div class="vm${on?'':' off'}" style="width:calc(${Z.vcpu/16*100}% - 4px)"><b>VM ${i+1}</b><small>${Z.vcpu} vCPU · ${Z.vcpu*4} GB</small></div>`;if(on){used+=Z.vcpu;vm+=h}else spill+=h}
+$('#zctl').innerHTML=Z.mode==='vertical'?[2,4,8,16].map(n=>`<button class="b ${Z.vcpu===n?'p':''}" data-z="vc" data-n="${n}">${n} vCPU</button>`).join(''):Z.mode==='horizontal'?`<button class="b" data-z="vp">Add VM</button><button class="b" data-z="vm">Remove VM</button>`:`<span style="color:var(--mu)">Policy: keep average CPU near 60%. Scale out immediately, scale in after 3 calm seconds. Max 8 VMs.</span>`;
+$('#zhost').innerHTML=`<div class="host"><b>Physical server</b> <small style="color:var(--mu)">(16 cores, 64 GB RAM, 1 TB NVMe)</small>
+<div>CPU cores allocated: ${used}/16</div><div class="cpu">${Array.from({length:16},(_,i)=>`<i class="${i<used?'u':''}"></i>`).join('')}</div>
+<div>RAM allocated: ${used*4}/64 GB</div><div class="bar"><b style="width:${used*4/64*100}%"></b></div>
+<div>Storage allocated: ${used*25}/1000 GB</div><div class="bar"><b style="width:${used*25/10}%"></b></div>
+<div class="hyp">Hypervisor (AWS Nitro): isolates VMs and enforces their CPU, RAM and network limits</div>
+<div class="vms">${vm||'<span style="color:var(--mu)">no VMs on this host</span>'}</div>
+${spill?`<p style="color:var(--mu);font-size:12px;margin:8px 0 4px">Placed on other physical hosts (this one is full):</p><div class="vms">${spill}</div>`:''}</div>`;
+$('#zinfo').innerHTML=`<div class="box"><h3>Right now</h3><table class="t"><tr><td>Capacity</td><td>${cap} requests/s (${Z.vms} × ${Z.vcpu} vCPU)</td></tr><tr><td>CPU utilization</td><td style="color:${util>85?'var(--bad)':util>60?'var(--ac)':'var(--ok)'}">${util}%</td></tr><tr><td>Dropped requests</td><td style="color:${drop?'var(--bad)':'var(--ok)'}">${drop} /s</td></tr><tr><td>Load balancing</td><td>${Z.vms>1?`${Math.round(Z.load/Z.vms)} requests/s to each of ${Z.vms} VMs`:'none: a single VM takes everything'}</td></tr></table>
+<h4>What this strategy teaches</h4><p style="font-size:13px">${{vertical:'Vertical scaling resizes one machine. It is simple, but it needs a restart, is capped by the biggest size, and stays a single point of failure.',horizontal:'Horizontal scaling adds identical VMs behind a load balancer. There is no ceiling, but a human has to add and remove them: if nobody notices the spike, requests are dropped.',auto:'Auto Scaling watches a metric and adds or removes VMs for you. Capacity follows demand up and down and you stop paying for what you removed: that is elasticity.'}[Z.mode]}</p>
+<h4>Events</h4><div style="font-size:12px;color:var(--mu)">${Z.ev.join('<br>')||'none yet'}</div>
+<h4>Three different ideas</h4><p style="font-size:13px"><b>Virtualization</b> shares hardware safely (the hypervisor). <b>Scalability</b> is the ability to handle more load by adding resources. <b>Elasticity</b> is scaling automatically in both directions as demand changes, so cost tracks load. Virtualization makes elasticity possible because VMs start in seconds, but it does not guarantee it.</p></div>`}
+setInterval(()=>{if(Z.mode!=='auto')return;const des=Math.min(8,Math.max(1,Math.ceil(Z.load/(Z.vcpu*50*.6))));if(Z.vms<des){Z.vms++;Z.low=0;zlog(`Scale out to ${Z.vms} VMs (load ${Z.load}/s)`)}else if(Z.vms>des){if(++Z.low>=3){Z.vms--;Z.low=0;zlog(`Scale in to ${Z.vms} VMs (load ${Z.load}/s): resources deallocated`)}}else Z.low=0;zr()},1000);
+/* Static content */
+const CON=[
+['Virtualization','Software called a hypervisor splits one physical server into many isolated virtual machines, so many customers can share hardware safely. AWS uses its Nitro system for this.','One app per physical box: low utilization and weeks to provision.','An apartment building: one structure, many locked flats.','Every EC2 instance is a VM on shared Nitro hardware.'],
+['Elasticity','Capacity that grows and shrinks automatically with demand, so you pay for what runs.','You provision for the peak: idle servers cost money, or a spike takes you down.','A restaurant that sets out extra tables for a crowd and removes them afterwards.','An Auto Scaling group adds EC2 at high CPU and removes it at night.'],
+['Virtual Private Cloud (VPC)','Your logically isolated network inside AWS, with an IP range you choose. All your networking resources live in it.','Everyone’s resources would sit on one flat shared network.','Your own fenced campus inside a shared city.','One VPC per environment (prod, staging) with CIDR 10.0.0.0/16.'],
+['Subnet','A slice of the VPC’s IP range that lives in exactly one Availability Zone. Its route table decides whether it is public or private.','No way to place resources in specific AZs or give tiers different routing.','Floors in the campus, each with its own rules.','10.0.1.0/24 for the web tier in AZ A.','pub'],
+['Public Subnet','A subnet whose route table sends 0.0.0.0/0 to an Internet Gateway. Instances also need a public IP to be reachable.','Nothing could accept connections from the internet.','The reception desk facing the street.','Load balancers, NAT gateways, bastion hosts.','pub'],
+['Private Subnet','A subnet with no route to an Internet Gateway. Its resources are reachable only from inside the VPC or over VPN/peering.','Databases and internal services would be one misconfiguration away from the internet.','A back office with no street door.','Node.js backends, RDS, Redis.','app1'],
+['CIDR Block','Notation for an IP range. 10.0.0.0/16 fixes the first 16 bits, leaving 65,536 addresses. AWS reserves 5 addresses in every subnet.','You could not size networks or avoid overlapping ranges.','A street-number range: /16 is a district, /24 is one street.','Split a /16 VPC into /24 subnets. Non-overlapping CIDRs allow VPC peering.'],
+['Availability Zone','One or more isolated data centers in a Region with separate power and networking, linked by fast fiber.','One facility failure takes your whole application down.','Separate branch offices in different buildings.','Run backends in AZ A and AZ B behind an ALB.'],
+['EC2 Instance','A virtual server billed by the second. It connects to a subnet through an Elastic Network Interface.','You would buy and operate your own hardware.','Renting a computer by the hour.','A Docker container host running a Node.js API.','pub'],
+['Public IP Address','An internet-routable IPv4 address that the IGW maps 1:1 to the instance’s private IP. Auto-assigned ones are released on stop and change on start.','No internet client could address the instance.','A temporary phone number forwarded to your desk.','A test server reachable for a day. Use an Elastic IP for anything lasting.'],
+['Private IP Address','An address from the subnet’s range, used inside the VPC. The primary private IP stays with the instance for life, across stop and start.','Instances could not talk to each other in the VPC.','An extension number on a company phone system.','The app connects to the database at 10.0.11.80:5432.'],
+['Elastic IP Address','A static public IPv4 address you own until you release it. It maps to one private IP of one network interface at a time and can be remapped to another instance.','Public IPs change on every stop and start, breaking DNS records and allow-lists.','A permanent phone number you can forward to any desk.','The NAT Gateway’s fixed outbound address for a partner’s allow-list.'],
+['Route Table','A list of rules (destination CIDR → target) that decides where a subnet’s packets go. The most specific match wins.','Packets would have no path to the internet or between subnets.','Road signs at a junction.','0.0.0.0/0 → IGW on public subnets, → NAT on private ones.'],
+['Internet Gateway','A redundant, managed gateway that connects the VPC to the internet and performs 1:1 NAT between public and private addresses.','The VPC is cut off from the internet.','The building’s front gate.','The target of the public route table’s default route.','igw'],
+['NAT Gateway','A managed gateway in a public subnet that lets private instances start outbound connections. The internet cannot start connections inward.','Private servers cannot fetch updates or call external APIs unless you make them public.','A company mailroom: staff send mail out, replies return, strangers cannot walk in.','Private EC2 calls a payment API. Use one NAT per AZ for HA.','nat'],
+['Security Group','A stateful virtual firewall attached to a network interface. Allow rules only; replies are permitted automatically; rules can reference other Security Groups.','Every reachable resource would accept every port.','A bouncer with a guest list who also lets guests leave.','The database accepts 5432 only from the app’s Security Group.','db'],
+['Network ACL','A stateless firewall at the subnet boundary with numbered allow and deny rules. Return traffic needs its own rule.','No subnet-wide deny, for example to block a malicious CIDR range.','A perimeter checkpoint that inspects both directions separately.','Deny a hostile IP range across all subnets.'],
+['Elastic Network Interface','A virtual network card holding private IPs, an optional public or Elastic IP, a MAC address and Security Groups. Every instance has a primary one.','Instances would have no network identity, and addresses could not move between servers.','A network card you can unplug and plug into another machine.','Move a secondary ENI to a standby instance for fast failover.'],
+['Application Load Balancer','A layer 7 load balancer that routes HTTP, HTTPS and gRPC by host, path or header to targets across AZs, with health checks.','You would balance in clients or run a single server, with no path routing.','A receptionist directing each visitor to the right team.','/api goes to the Node.js target group, /static to another.','alb'],
+['Network Load Balancer','A layer 4 load balancer for TCP, UDP and TLS with very high throughput, low latency, one static IP per enabled AZ and client IP preservation.','No static IPs to allow-list and weaker support for non-HTTP protocols.','A fast switchboard that connects calls without listening.','Expose a gRPC or raw TCP service on fixed addresses.']];
+const CMP=[
+['VPC vs EC2',['','VPC','EC2'],[['What it is','A virtual network: address space, routing and firewalls','A virtual server that runs your code'],['Scope','Region-wide, spans AZs','One instance in one subnet and AZ'],['Relationship','Contains subnets and instances','Lives in a subnet through a network interface'],['Analogy','The campus network','A computer on that network']]],
+['VPC vs Subnet',['','VPC','Subnet'],[['Scope','Whole Region','Exactly one AZ'],['CIDR','The full range, e.g. 10.0.0.0/16','A non-overlapping slice, e.g. 10.0.1.0/24'],['Purpose','Isolation boundary','Placement and routing unit'],['Route table','Has a main one','Associated with its own']]],
+['Public vs Private Subnet',['','Public','Private'],[['Default route','0.0.0.0/0 → Internet Gateway','None, or 0.0.0.0/0 → NAT Gateway'],['Public IP','Instances can have one','Not used'],['Inbound from internet','Possible if Security Group allows','Impossible: no path'],['Typical contents','ALB, NAT Gateway, bastion','App servers, databases, caches']]],
+['Security Group vs Network ACL',['','Security Group','Network ACL'],[['Attached to','Network interface (instance)','Subnet'],['State','Stateful','Stateless'],['Rules','Allow only','Allow and deny, evaluated in number order'],['Return traffic','Automatic','Needs an explicit rule'],['Default','Deny all inbound, allow all outbound','Default NACL allows everything']]],
+['Security Group vs Route Table',['','Security Group','Route Table'],[['Question','Is this traffic permitted?','Where does this traffic go?'],['Matches on','Protocol, port, source or destination','Destination CIDR only'],['If missing','The packet arrives and is rejected','No path: the packet is dropped before any SG matters'],['Attached to','Network interface','Subnet']]],
+['Internet Gateway vs NAT Gateway',['','Internet Gateway','NAT Gateway'],[['Direction','Both ways','Outbound-initiated only'],['Instance needs public IP','Yes','No: NAT has an Elastic IP'],['Lives','Attached to the VPC','In a public subnet, one per AZ'],['Cost','Free','Hourly plus per GB processed']]],
+['Public vs Private vs Elastic IP',['','Public (auto)','Private','Elastic'],[['Reachable from','Internet','VPC only','Internet'],['Persistence','Released on stop','Kept for the instance’s life','Until you release it'],['Remappable','No','Primary: no','Yes, between instances'],['Billing','Public IPv4 billed hourly','Free','Public IPv4 billed hourly']]],
+['Application vs Network Load Balancer',['','ALB','NLB'],[['Layer','7 (HTTP)','4 (TCP, UDP, TLS)'],['Routing','Host, path, header','Port and protocol'],['Static IP','No, use its DNS name','Yes, one per enabled AZ'],['Best for','Web APIs and microservices','Extreme throughput, fixed IPs, non-HTTP']]],
+['Virtualization vs Elasticity',['','Virtualization','Elasticity'],[['Question answered','How is hardware shared?','How does capacity follow demand?'],['Mechanism','Hypervisor (Nitro)','Auto Scaling plus APIs'],['Benefit','Isolation and density','Cost tracks load'],['Relationship','Enabler: VMs start in seconds','Outcome of automation on top']]],
+['Horizontal vs Vertical Scaling',['','Horizontal','Vertical'],[['Action','Add more instances','Use a bigger instance'],['Ceiling','Practically none','Largest instance size'],['Downtime','None','Usually a restart'],['Needs','Stateless app and a load balancer','Nothing but money'],['Fault tolerance','Better: failures are spread','Single point of failure']]]];
+$('#cmpbox').innerHTML=CMP.map(([t,h,r])=>`<h3>${t}</h3><div class="wide"><table class="t"><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(x=>`<tr>${x.map((c,i)=>i?`<td>${c}</td>`:`<td><b>${c}</b></td>`).join('')}</tr>`).join('')}</table></div>`).join('');
+$('#conbox').innerHTML=CON.map(c=>`<details class="cc"><summary><b>${c[0]}</b><span>${c[1].split('. ')[0]}${c[1].includes('. ')?'.':''}</span></summary><dl><dt>What it is and why it exists</dt><dd>${c[1]}</dd><dt>Without it</dt><dd>${c[2]}</dd><dt>Analogy</dt><dd>${c[3]}</dd><dt>AWS use case</dt><dd>${c[4]}</dd></dl>${c[5]?`<div class="row"><button class="b" data-a="show" data-v="${c[5]}">Show in architecture</button></div>`:''}</details>`).join('');
+$('#sc').innerHTML=SCN.map((s,i)=>`<option value="${i}">${s.n}</option>`).join('');
+build();render();zr();startAmb();
+</script>
+</body>
+</html>
