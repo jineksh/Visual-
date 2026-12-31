@@ -1,0 +1,322 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Build an LSM tree</title>
+<meta name="claude:search" content="An interactive lesson on log-structured merge trees built from handwritten database design notes. Step through each stage, write and read keys, compact SSTables and try a Bloom filter.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#101a2b;--p:#172439;--t:#e6edf7;--m:#98a9c3;--ram:#ff8a7a;--hdd:#8fa3bf;--wal:#ffc857;--mem:#ff7ac3;--sst:#5ed6a0;--map:#b79bff;--idx:#5ccbff;--bf:#d4e15c;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--t);font:16px/1.6 system-ui,sans-serif}main{max-width:900px;margin:auto;padding:16px}
+h1,h2,h3{line-height:1.25;margin:.8em 0 .4em}
+button,input,select{font:inherit;color:var(--t);background:var(--p);border:1px solid #38507a;border-radius:6px;padding:6px 11px;max-width:100%}button{cursor:pointer}button[aria-current=true]{background:#e6edf7;color:#101a2b}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin:8px 0}
+.box{border:2px solid var(--c,var(--hdd));background:var(--p);border-radius:6px;padding:6px 10px;min-width:130px}.box b{color:var(--c)}
+.e{font-family:ui-monospace,monospace;font-size:14px;transition:.3s}.hit{background:#e6edf7;color:#101a2b}.old{text-decoration:line-through;color:var(--m)}
+.grid{display:grid;grid-template-columns:repeat(7,34px);gap:2px}.grid span{border:1px solid var(--hdd);text-align:center}.grid .bad{background:var(--ram);color:#101a2b}
+li{margin:4px 0;animation:in .4s both}@keyframes in{from{opacity:0;transform:translateX(-12px)}}@media(prefers-reduced-motion:reduce){li{animation:none}}
+.bit{width:38px;text-align:center;border:2px solid var(--bf);border-radius:4px}.on{background:var(--bf);color:#101a2b}small{color:var(--m)}
+</style></head><body><main id="main"><p><a href="#film" style="color:var(--idx);font-size:18px">▶ Watch the complete process as one video</a></p>
+<h1>Design a database, one problem at a time</h1>
+<style>#v-stage{position:relative;min-height:340px}.vz{border:2px solid var(--c);background:var(--p);border-radius:8px;padding:6px;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px}.vz b{width:100%;color:var(--c);font-size:14px}.vc{border:1px solid var(--c);border-radius:4px;padding:3px 9px;font:14px ui-monospace,monospace}.vc.hot{background:var(--c);color:#101a2b}.vc.cut{text-decoration:line-through;opacity:.6}</style>
+<section><h3>Watch the whole PDF</h3><div class="row">Play one process: <button data-j="Compaction">Compaction</button><button data-j="Sparse search">Sparse index search</button><button data-j="Bloom search">Bloom filter search</button></div><select id="v-ch" aria-label="Chapter"></select><p id="v-head"></p><div id="v-stage"></div><p id="v-cap" style="min-height:8em"></p><input id="v-seek" type="range" min="0" value="0" aria-label="Video position" style="width:100%;padding:0"><div class="row"><button id="v-play">Play</button><button id="v-back">Back</button><button id="v-fwd">Step</button><select id="v-speed" aria-label="Speed"><option value="1">Normal</option><option value="1.6">Slow</option><option value=".6">Fast</option></select><label><input type="checkbox" id="v-voice"> Read aloud</label></div></section>
+<h3>Explore stage by stage</h3><div class="row" id="nav"></div>
+<h2 id="title"></h2><div id="story"></div>
+<h3>The architecture right now</h3><div id="arch"></div>
+<div class="row"><select id="key" aria-label="Key"></select><input id="val" value="apple" size="7" aria-label="Value"><button id="put">PUT</button><button id="get">GET</button><button id="del">DELETE</button><button id="crash">Crash RAM</button><button id="reset">Reset data</button></div>
+<ol id="trace" aria-live="polite"></ol><div id="extra"></div>
+<h3>Your pages for this stage</h3><div id="notes"></div>
+<div class="row"><button id="prev">Previous stage</button><button id="next">Next stage</button></div>
+<h3>Page checklist</h3><small>Tap a page to jump to its stage. ✓ marks stages you have opened.</small><div class="row" id="check"></div>
+</main><script>
+const P=`Cover diagram: databases split into RDBMS and NoSQL (non-relational format). NoSQL branches into graph, key-value and more.
+“Let’s Design a Database.” Requirements: fast reads; fast writes (more important); durability; unstructured data; handle a few PB. A meme jokes about “real databases” versus Excel.
+RDBMS has a predefined schema, so every row has a known size and types. Product table: id 8 B (primary key), name 60 B, price 8 B, rating 8 B. Total 84 B.
+How is this stored on HDD? Rows sit one after another: id, name, price, rating.
+During reads, with data ordered by id, the DB knows where the next record is: add 84 bytes to a row’s starting byte.
+To update one column, go to that location and overwrite. The size doesn’t change, so the same space fits.
+Question: how would data be laid out on HDD for a key-value NoSQL store?
+iphone11:4.8, iphone12:4.7, macbook:4.9, magsafe:3.2, written continuously. Values are assumed 4 B (highlighted). A value can be a number, string, boolean, anything: NoSQL is schemaless.
+Values were assumed decimal for simplicity. Now set("macbook") → "apple" (5 B). How will that update work on HDD?
+“apple” doesn’t fit the 4 B slot and starts overwriting other data.
+So how will updates work? Is this good for fast searches? Side note: HDD is optimised for sequential access.
+Idea: don’t overwrite; split the data, store the rest elsewhere and keep a pointer. High fragmentation can make reads slow. Not good.
+Any other ideas?
+On update, don’t override: append the new data on HDD. Read by linear search from the end: O(n), not fast. Read optimisations would be great.
+How to optimise? Borrow from the LRU cache, which keeps a hashmap to find a node fast.
+Keep a hashmap in RAM: key → disk address of the latest data. O(1) search.
+An append-only file (like WAL) on HDD, offsets a–d. RAM hashmap: key → offset. A read checks the hashmap O(1), then jumps to the offset O(1). (This drawing shows macbook 4.8; page 8 shows 4.9.)
+RAM reads and writes are faster, HDD slower. As written: RAM reads about 100× and writes 10⁵× faster than HDD.
+An update appends macbook "apple" at offset e and moves the hashmap entry from c to e.
+Why write to slow HDD at all? RAM alone lacks durability, and big complex values would fill RAM quickly.
+Are there problems with this approach?
+1) Old data is never deleted. How do we handle ever-growing data?
+2) With billions of unique keys the entries won’t fit in RAM. Note as written: “10⁹ keys ~1B is 1gb”.
+3) What about partitioning and sharding? The file can become huge.
+4) A crash loses RAM. Use the HDD data to recover and rebuild the offset hashmap.
+LSM (log-structured merge) trees. Used by Cassandra, ScyllaDB, DynamoDB, Bigtable, Couchbase and more. Our append-only file and hashmap need only a few changes to become LSM.
+The append-only file on HDD is the WAL (write-ahead log), used by Kafka, NoSQL and SQL. Why does RDBMS use it? To speed up writes; indexes (B+ tree) help reads. Fact: on HDD sequential reads are far faster than random; reads happen in blocks.
+Each SQL write updates data (1 disk seek) and the B+ tree index (log n seeks, with rebalancing). Instead, recent writes go to the WAL (maybe 100, configurable batch) and move to the B+ tree when the batch is full.
+WAL is also used for master–slave replication. The pasted answer describes MySQL’s Change Buffer, which caches secondary-index changes and merges them later. Your note: a similar workaround to WAL.
+PostgreSQL docs screenshot: log changes durably before changing data files, so crashes can be replayed, disk writes drop and the log is written sequentially. It also mentions backup and point-in-time recovery.
+WAL allows only insert at end and get. NoSQL uses WAL as part of data storage, mostly facilitated by LSM.
+Plan: append data to the WAL; a hashmap tracks each key’s latest offset. Removing duplicates is called compaction. A periodic job deleting old entries mid-file would have to shift lots of data.
+Writes and reads would wait until deletion finishes, and the hashmap needs many updates. A heavy WAL must be handled chunk by chunk.
+If we read chunk by chunk, why not use many small WAL files? The hashmap now stores key, WAL file and offset.
+WAL-0000 (a10, b20, c30, a100) reaches 100 MB → WAL-0001 (d10, a200, b7, c3) → WAL-0002 (a1, b2, c5, d4).
+Four files wal_0000–0003 with offsets. Hashmap: a→0003@40, b→0003@0, c→0001@80. Unclear: the first entry of wal_0003 looks like an “a”, yet the table places b there.
+Hashmap continued: d→0003@20, e→0003@60, f→0002@60, g→0003@200. GET: hashmap O(1) RAM, then file and offset O(1). PUT: append to latest WAL, set hashmap, make a new WAL if size > 100 MB.
+Get and put are efficient. All writes go to the active WAL; reads can use any WAL. So compaction can work on old files without blocking writes, though reads might be impacted.
+Can we improve further?
+The latest WAL is only 100 MB, so keep it on disk and in RAM. The RAM copy, the memtable, is a hashmap with unique keys for the active WAL. Older WALs map to SST files.
+Memtable = RAM version of the active WAL. Why? On disk, updating is a problem as sizes change, and pointers are bad because random access is slow. Being a hashmap, it keeps no duplicates.
+Memtable data is always latest, so a hit is very fast. A write updates the memtable and appends to the WAL for durability. Two structures in RAM (memtable, offset map), one on disk (WAL).
+What if we don’t update the offset hashmap on each append? The latest data already comes from the memtable. So when should we update it?
+When the active WAL is full, put its data in the offset hashmap. Better: make a new WAL and dump the old one in arranged (sorted) form.
+Take the memtable’s unique key-values, sort in memory, write a new file. It is smaller (unique keys) and sorted (faster search), so store it instead of the exact WAL.
+The file is called SST (“sorted set table”). On WAL full: 1) flush memtable to a new SSTable 2) sorted by key 3) update offset hashmap.
+4) Create a new WAL and drop the old one, its data now persisted. Don’t clear the memtable: cap its size and evict with LRU, LFU or FIFO, like a memory cache.
+Duplicates? None within one SSTable, but possible between two. Partitioning? Solved: SSTables can live on different servers and be replicated. Reads and writes are faster. How?
+The memtable acts as a cache; with a good hit ratio reads are much faster, so compaction on SST files need not hamper reads. Compaction removes duplicates in the background on SSTables (merge sort).
+SSTables are small, so load 2–3 in RAM and merge, like merging two sorted arrays. The note says “new de-duplicated WAL”. The file name tells which value is newer.
+Keep the latest entry and discard the old. What if we keep merging two SSTables recursively? Sketch: {1,3,3…} and {2,4}.
+Compact bottom to top: 0000+0001, 0002+0003, 0004+0005, merging similar sizes (union(x, y)). The merged files can still share duplicates, so merge again.
+One thread per pair. Remove compacted files from HDD. Can we now eliminate the offset hashmap, currently used to find an entry?
+The hashmap can get too big. If we know which SSTable, we can binary search it. Compaction leaves fewer, larger tables; with the tree structure the count is about log n.
+Those are log n disk accesses (one per table) and expensive. Sparse index: split the file into chunks that each fit one HDD block.
+One HDD read fetches the whole block, then binary search. Each SSTable has a sparse index of block starting keys, in RAM: a→0, n→50, x→200 (probably 100 entries).
+SSTables are immutable: create and search only, no CRUD. To delete, add a new entry with a sentinel value (a special value marking the end of a sequence or data structure). To check if a key exists, we should…
+…not visit every SSTable. Use a Bloom filter: a probabilistic, space-efficient structure testing set membership. Drawn as a bitset of size m.
+k hash functions. add(x) sets the positions they give. check(x): if all those bits are set, the value might be present.
+If some bits are not set, it is definitely not present.
+Summary drawing: sparse index and Bloom filter serve SSTables; latest WAL pairs with memtable. Arrows link the groups. An “✗” beside the memtable has no explanation: unclear.
+m-bit example with h1, h2, h3: add 10 → 2,3,4. add 20 → 3,4,5. check 30 → 2,4,5 (all set). check 100 → 4,5,6 (6 is unset).
+n-ary tree as two arrays: a1 = [x,y,z,a,b], a2 = [m,n,o,p,q,r]. a1[i] = j means j is the parent of i; a2[i] = m means m is the value of i. The PDF doesn’t say how this relates to LSM.
+Example: parents a1 = [-1,0,0,0,2,2,3], values a2 = [10,11,12,13,14,15,16].
+Tree drawing: each node (e.g. 10) holds an ArrayList<Node> of children; root has three, one child has two.`.split('\n');
+// title, level, pages, problem before, new idea and how it works, what is still missing
+const S=[
+['Requirements and RDBMS',0,[1,8],'We need a store for unstructured data: fast reads, faster writes, durable, a few PB.','Start from RDBMS. Fixed 84 B rows let it jump to the next record or overwrite a column in place.','Key-value values have no fixed size. What happens on update?'],
+['Overwrite, then split',0,[9,13],'A 5 B “apple” must replace a 4 B value.','Overwriting spills into the neighbour. Splitting with pointers avoids that.','Fragmentation makes reads slow. Any other ideas?'],
+['Append only',1,[14,15],'In-place updates damage or fragment data.','Append every new value; read from the end.','Linear search is O(n). Can a hashmap help?'],
+['Hashmap in RAM',2,[16,20],'Linear search is slow.','Map each key to its latest disk offset. Disk still keeps the data for durability.','Are there problems with this approach?'],
+['Four problems',2,[21,25],'The log grows forever, the map may not fit RAM, sharding is unsupported, crashes wipe RAM.','Disk data can rebuild the map. Try “Crash RAM”.','We need a better structure.'],
+['WAL and LSM',2,[26,31],'Our log needs a name and a purpose.','It is a write-ahead log. Sequential appends are fast on HDD.','Writes only go at the end, so duplicates pile up. How do we remove them?'],
+['Many small WALs',3,[32,39],'Deleting inside one big WAL shifts data and blocks reads and writes.','Rotate to a new file at a limit (100 MB in your notes, 4 entries here). Map stores file and offset.','Can we improve further?'],
+['Memtable',4,[40,43],'Even latest data needs a disk read.','Keep the active WAL in RAM too, as a hashmap. PUT updates both; GET tries memory first.','When should the offset map be updated?'],
+['SSTables',5,[44,48],'Old WAL files keep duplicates and are unsorted.','When the WAL fills, write its unique keys sorted to an SSTable, update the map, start a new WAL.','Duplicates remain across SSTables.'],
+['Compaction',6,[49,53],'The same key lives in several SSTables.','Merge in the background; the newer file wins.','Can we eliminate the offset hashmap?'],
+['Dropping the hashmap',6,[54,54],'The offset map can grow too large.','Find the right SSTable and binary search it. Compaction keeps the count small.','That is still about log n disk reads.'],
+['Sparse index',7,[55,56],'Searching tables costs many disk reads.','Store each block’s first key in RAM and read just one block (2 entries here).','Immutable tables: how do we delete?'],
+['Tombstones',8,[57,57],'SSTables can’t be edited.','DELETE appends a sentinel value (shown as ⌫). Old tables stay untouched.','Do we have to check every SSTable for a key?'],
+['Bloom filter',9,[58,60],'Missing keys still make us visit tables.','Check bits first; any unset bit means skip that table.','Put the pieces together.'],
+['Final picture',9,[61,65],'We want one view of the whole design.','Writes: WAL + memtable. Full WAL: sorted SSTable. Background: compaction. Reads: memtable, then Bloom filter, sparse index, block.','Pages 63–65 add n-ary tree notes the PDF doesn’t connect to this.']];
+const $=x=>document.getElementById(x),SEED=[['iphone11','4.8'],['iphone12','4.7'],['macbook','4.9'],['magsafe','3.2']],T='⌫';
+let ops=[...SEED],n=0,d,seen=new Set,L=0,bits=new Set;
+const bf=k=>[2,3,5].map(a=>[...k].reduce((h,c)=>(h*a+c.charCodeAt())%97,0)%16);
+const sorted=o=>Object.keys(o).sort().map(k=>[k,o[k]]);
+function build(){d={w:[{id:0,e:[]}],mem:new Map,map:{},s:[],id:0,msg:[]};
+ops.forEach(([k,v])=>{let a=d.w.at(-1),m=[];
+ m.push(`Append ${k}=${v} to ${L<3?'the log':'wal_000'+a.id} at position ${a.e.length}`);a.e.push([k,v]);
+ if(L>=4){d.mem.delete(k);d.mem.set(k,v);m.push('Update the memtable');if(d.mem.size>6)d.mem.delete(d.mem.keys().next().value)}
+ if(L>=2&&L<5){d.map[k]=[L<3?'log':'wal_000'+a.id,a.e.length-1];m.push('Point the hashmap at it')}
+ if(L>=3&&a.e.length==4){if(L>=5){let t={n:'sst_'+String(d.id++).padStart(4,'0'),o:Object.fromEntries(a.e)};d.s.push(t);if(L<7)sorted(t.o).forEach(([q],i)=>d.map[q]=[t.n,i]);d.w=[{id:a.id+1,e:[]}];m.push(`WAL full: sort keys, write ${t.n}, start a new WAL, drop the old one`)}
+  else{d.w.push({id:a.id+1,e:[]});if(L>=4)d.mem.clear();m.push('WAL full: rotate. Old data stays readable')}}
+ d.msg=m});
+for(let i=0;i<n&&d.s.length>1;i++){let [a,b]=d.s.splice(0,2),t={n:a.n+'+'+b.n.slice(-4),o:{...a.o,...b.o}};d.s.unshift(t);if(L<7)sorted(t.o).forEach(([q],j)=>{if([a.n,b.n].includes(d.map[q]?.[0]))d.map[q]=[t.n,j]})}}
+const box=(c,h,b)=>`<div class="box" style="--c:var(--${c})"><b>${h}</b>${b||'<div><small>empty</small></div>'}</div>`;
+const es=(a,f)=>a.map(([k,v],i)=>`<div class="e" data-at="${f}:${k}:${i}">${k} ${v}</div>`).join('');
+const row=h=>`<div class="row">${h}</div>`;
+function grid(){let c=[],o={};SEED.forEach(([k,v])=>{o[k]=c.length+k.length;c.push(...k+v)});ops.slice(4).forEach(([k,v])=>[...v].forEach((x,i)=>c[o[k]+i]={x,bad:i>2}));
+return `<small>HDD bytes. Red bytes overwrote a neighbour.</small><div class="grid">${c.map(x=>x.bad?`<span class="bad">${x.x}</span>`:`<span>${x.x||x}</span>`).join('')}</div>`}
+function draw(){build();
+let ram='',disk='';
+if(L>=4)ram+=box('mem','RAM: memtable',es([...d.mem],'mem'));
+if(L>=2&&L<7)ram+=box('map','RAM: hashmap',Object.entries(d.map).map(([k,v])=>`<div class="e">${k} → ${v.join('@')}</div>`).join(''));
+if(L>=7)ram+=box('idx','RAM: sparse index',d.s.map(t=>`<div class="e">${t.n}: ${sorted(t.o).filter((x,i)=>i%2==0).map((x,i)=>x[0]+'→'+i).join(', ')}</div>`).join(''));
+if(L)disk=d.w.map(w=>box('wal',L<3?'HDD: log':'HDD: wal_000'+w.id+(w==d.w.at(-1)?' (active)':''),es(w.e,'wal'+w.id))).join('')+d.s.map(t=>box('sst',t.n,sorted(t.o).map(([k,v],i)=>(L>=7&&i%2==0?`<small>block ${i/2}</small>`:'')+`<div class="e" data-at="${t.n}:${k}">${k} ${v}</div>`).join('')+(L>=9?`<small style="color:var(--bf)">bloom bits ${[...new Set(Object.keys(t.o).flatMap(bf))].sort((a,b)=>a-b)}</small>`:''))).join('');
+$('arch').innerHTML=L?row(ram)+row(disk):grid();
+$('extra').innerHTML='';
+if(L==6&&d.s.length>1){let [a,b]=d.s;$('extra').innerHTML=`<button id="merge">Merge ${a.n} with ${b.n}</button>`;$('merge').onclick=()=>{let keys=Object.keys({...a.o,...b.o}).sort();n++;draw();say(keys.map(k=>k in b.o&&k in a.o?`${k}: keep ${b.o[k]} (newer), <span class="old">discard ${a.o[k]}</span>`:`${k}: copy ${b.o[k]??a.o[k]} into the new table`))}}
+else if(L==6)$('extra').innerHTML='<small>Add more PUTs until two SSTables exist.</small>';
+if(S[cur][0]=='Bloom filter'||cur==14)bloom();
+if(cur==0)$('extra').innerHTML=row(box('hdd','RDBMS: every row 84 B','<div class="e">| id 8 | name 60 | price 8 | rating 8 |</div><div class="e">next row = start + 84</div>'))}
+function bloom(){$('extra').innerHTML=`<h3>Page 62 bit example</h3>${row([0,1,2,3,4,5,6].map(i=>`<span class="bit ${bits.has(i)?'on':''}">${i}</span>`).join(''))}${row([['add 10',[2,3,4],1],['add 20',[3,4,5],1],['check 30',[2,4,5]],['check 100',[4,5,6]]].map(x=>`<button data-b='${JSON.stringify(x)}'>${x[0]}</button>`).join('')+'<button data-b="clear">Clear bits</button>')}<p id="br" aria-live="polite"></p>`;
+$('extra').onclick=e=>{let b=e.target.dataset.b;if(!b)return;if(b=='clear'){bits.clear();return bloom()}let [name,p,add]=JSON.parse(b);if(add){p.forEach(i=>bits.add(i));bloom()}let z=p.filter(i=>!bits.has(i));$('br').textContent=name+' uses bits '+p+'. '+(add?'Set.':z.length?'Bit '+z+' is unset: definitely not present.':'All set: might be present.')}}
+const say=a=>$('trace').innerHTML=a.map((x,i)=>`<li style="animation-delay:${i*.45}s">${x}</li>`).join('');
+function get(k){let t=[],v,at;
+if(!L){v=ops.findLast(o=>o[0]==k)?.[1];t.push('Scan the HDD bytes for '+k)}
+else if(L==1){let a=d.w[0].e,i=a.findLastIndex(o=>o[0]==k);t.push(`Linear search from the end: checked ${i<0?a.length:a.length-i} entries`);v=a[i]?.[1];at=`wal0:${k}:${i}`}
+else{if(L>=4){t.push('Check the memtable');if(d.mem.has(k)){v=d.mem.get(k);at=[...d.mem.keys()].indexOf(k);at=`mem:${k}:${at}`;t.push('Hit in RAM')}}
+ if(v==null&&L<7){let m=d.map[k];t.push('Look up the hashmap');if(m){let s=d.s.find(x=>x.n==m[0]);v=s?s.o[k]:d.w.find(w=>m[0]=='log'||m[0]=='wal_000'+w.id).e[m[1]][1];at=s?`${m[0]}:${k}`:`wal${m[0]=='log'?0:+m[0].slice(4)}:${k}:${m[1]}`;t.push('Read '+m.join(' at '))}}
+ if(v==null&&L>=7)for(let s of [...d.s].reverse()){if(L>=9){let ok=bf(k).every(i=>Object.keys(s.o).flatMap(bf).includes(i));t.push(`${s.n} Bloom bits ${bf(k)}: ${ok?'might be present':'definitely absent, skip'}`);if(!ok)continue}
+  let a=sorted(s.o),f=a.filter((x,i)=>i%2==0),b=f.findLastIndex(x=>x[0]<=k);if(b<0){t.push(s.n+': key is before the first index entry');continue}
+  t.push(`${s.n}: index entry ${f[b][0]} → read block ${b}`,'Binary search inside that block');if(k in s.o){v=s.o[k];at=`${s.n}:${k}`;break}}}
+t.push(v==T?'Found the tombstone: the key is deleted':v!=null?`Result: ${k} = ${v}`:'Not found');say(t);
+document.querySelectorAll('.hit').forEach(e=>e.classList.remove('hit'));at&&document.querySelector(`[data-at="${at}"]`)?.classList.add('hit')}
+let cur=0;
+function go(i){cur=Math.max(0,Math.min(14,i));let [t,l,[a,b],p,idea,next]=S[cur];L=l;n=0;seen.add(cur);$('extra').onclick=null;
+$('title').textContent=t;$('story').innerHTML=`<p><b>Problem:</b> ${p}</p><p><b>What changes:</b> ${idea}</p><p><b>Next question:</b> ${next}</p>`;
+$('notes').innerHTML=P.slice(a-1,b).map((x,j)=>`<p><b>Page ${a+j}.</b> ${x.replace(/</g,'&lt;')}</p>`).join('');
+$('nav').innerHTML=S.map((s,j)=>`<button data-s="${j}" aria-current="${j==cur}">${j+1}</button>`).join('');
+$('check').innerHTML=P.map((x,j)=>{let s=S.findIndex(s=>j+1>=s[2][0]&&j+1<=s[2][1]);return `<button data-s="${s}" title="${S[s][0]}">${seen.has(s)?'✓':''}${j+1}</button>`}).join('');
+$('del').disabled=L<8;$('crash').disabled=L<2;say([]);draw()}
+$('key').innerHTML=['iphone11','iphone12','macbook','magsafe','a','b','c','d'].map(k=>`<option${k=='macbook'?' selected':''}>${k}</option>`).join('');
+const write=v=>{let k=$('key').value;if(!L&&!SEED.some(s=>s[0]==k))return say(['At this stage try one of the four product keys']);ops.push([k,v]);draw();say(L?d.msg:['Overwrite the value where it sits on HDD'])};
+$('put').onclick=()=>write($('val').value.replace(/[<>&"]/g,'').slice(0,8)||'1');
+$('del').onclick=()=>write(T);$('get').onclick=()=>get($('key').value);
+$('crash').onclick=()=>{$('arch').querySelectorAll('.box').forEach(e=>{if(e.textContent.startsWith('RAM'))e.innerHTML='<b>RAM lost</b>'});say(['RAM contents are gone; HDD files remain','<button id="rec">Recover from HDD</button>']);$('rec').onclick=()=>{draw();say(['Replayed disk data to rebuild RAM'])}};
+$('reset').onclick=()=>{ops=[...SEED];n=0;bits.clear();go(cur)};
+$('prev').onclick=()=>go(cur-1);$('next').onclick=()=>go(cur+1);
+for(const id of ['nav','check'])$(id).onclick=e=>{let s=e.target.dataset.s;if(s!=null){go(+s);scrollTo(0,0)}};
+go(0);
+{const R=`1|h Databases:RDBMS,NoSQL;h NoSQL:graph,key-value
+2|h Requirements:fast reads,!fast writes,durability,unstructured data,few PB
+3|h Product row is 84 B:id~id 8 B,nm~name 60 B,pr~price 8 B,rt~rating 8 B
+4|h HDD:row 1 · id name price rating,row 2,row 3
+5|h HDD:row 1 · byte 0,!row 2 · byte 84,row 3 · byte 168
+6|h HDD:row 1,!row 2 · column overwritten in place,row 3
+7|h Key-value store on HDD:?
+8|h HDD bytes:k1~iphone11,v1~4.8,k2~iphone12,v2~4.7,k3~macbook,v3~4.9,k4~magsafe,v4~3.2
+9|r Update:ap~apple 5 B;h HDD bytes:k3~macbook,v3~4.9 · 4 B slot,k4~magsafe,v4~3.2
+10|h HDD bytes:k3~macbook,ap~!apple,k4~^magsafe damaged,v4~3.2
+11|
+12|h Block A:k3~macbook,v3~app → pointer,k4~magsafe,v4~3.2;h Elsewhere:tail~!le
+13|
+14|h Append-only file:a~iphone11 4.8,b~iphone12 4.7,c~macbook 4.9,d~magsafe 3.2,e~!macbook apple
+15|p LRU cache idea:hashmap → node address
+16|p RAM hashmap:key → latest address;h HDD:data
+17|p RAM hashmap:ka~iphone11 → a,kb~iphone12 → b,kc~macbook → c,kd~magsafe → d;w HDD append-only file:a~a iphone11 4.9,b~b iphone12 4.7,c~c macbook 4.8,d~d magsafe 3.2
+18|r RAM:!faster;h HDD:slower
+19|p RAM hashmap:ka~iphone11 → a,kb~iphone12 → b,kc~!macbook → e,kd~magsafe → d;w HDD append-only file:a~a iphone11 4.9,b~b iphone12 4.7,c~^c macbook 4.8,d~d magsafe 3.2,e~!e macbook apple
+20|r RAM only:^not durable,^fills fast;w HDD:durable copy
+21|
+22|w HDD file:^old 1,^old 2,new,!keeps growing
+23|p RAM:key 1,key 2,key 3,!billions more
+24|w One file:!huge · how to shard?
+25|p RAM hashmap:^lost in crash;w HDD:a~iphone11,b~macbook
+25|p RAM hashmap:a~!iphone11,b~!macbook;w HDD:iphone11 data,macbook data|Recovery: scan the HDD data and rebuild the offset hashmap.
+26|h LSM used by:Cassandra,ScyllaDB,DynamoDB,Bigtable,Couchbase
+27|w WAL · sequential:a~write 1,b~write 2,c~!write 3
+28|w WAL batch:a~write 1,b~write 2,c~write 3;h B+ tree index:root
+28|w WAL batch:empty;h B+ tree index:root,a~!write 1,b~!write 2,c~!write 3|The batch is full, so the writes move from the WAL into the B+ tree.
+29|w Master WAL:change;h Slave:!change replicated
+30|w 1. Log first:change;h 2. Data files later:pages
+31|w WAL:insert at end,get
+32|w One WAL:^a 1,b 2,!a 3;p hashmap:a → latest offset
+33|w Big WAL:^a 1,!shifting data…;r Writes and reads:^waiting
+34|w WAL_0000:small;w WAL_0001:small;w WAL_0002:small
+35|w WAL_0000:a 10,b 20,c 30,a 100
+35|w WAL_0000:a 10,b 20,c 30,a 100;w WAL_0001:d 10,a 200,b 7,c 3|WAL_0000 reached 100 MB, so WAL_0001 takes the new writes.
+35|w WAL_0000:a 10,b 20,c 30,a 100;w WAL_0001:d 10,a 200,b 7,c 3;w WAL_0002:!a 1,b 2,c 5,d 4|Then WAL_0002 is created. Older files stay readable.
+36|w wal_0000:a 1,b 15,c 3,d 10,a 7,b 2;w wal_0001:c 5,d 1,a 100,e 11,c 5 ,d 10 ;w wal_0002:a 6,f 7,a 8,e 12,f 12;w wal_0003:a 16 ?,d 7,!a 6 ,e 5,g 10
+37|p hashmap:a 0003@40,b 0003@0,c 0001@80,d 0003@20,e 0003@60,f 0002@60,g 0003@200
+38|w Old WALs · compaction:wal_0000,wal_0001;w Active WAL · writes:!wal_0003
+39|
+40|w HDD:wal_0000,wal_0001,!wal_0002;m RAM memtable:active WAL copy;p hashmap:key → file offset
+41|w Active WAL:a~a 1,b~b 2,a2~a 3;m Memtable:ma~!a 3,mb~b 2
+42|r PUT:n~!c 4
+42|w Active WAL:a~a 1,b~b 2,a2~a 3,n~!c 4;m Memtable:ma~a 3,mb~b 2,mc~!c 4|PUT goes to both the WAL and the memtable. A GET for c is answered from RAM.
+43|m Memtable:latest data;p Offset hashmap:!update later
+44|w Active WAL:!FULL;p Offset hashmap:waiting
+45|w WAL_0000 full:w1~magsafe 3.2,w2~macbook 4.9,w3~iphone11 4.8,w4~macbook apple;m Memtable:x~magsafe 3.2,y~macbook apple,z~iphone11 4.8
+45|m Memtable:x~magsafe 3.2,y~macbook apple,z~iphone11 4.8;r Sorting in RAM:z2~iphone11 4.8,y2~macbook apple,x2~magsafe 3.2|The unique values are copied and sorted in memory.
+46|m Memtable:x~magsafe 3.2,y~macbook apple,z~iphone11 4.8;s New SSTable:z2~!iphone11 4.8,y2~!macbook apple,x2~!magsafe 3.2;p hashmap:points into SSTable
+47|m Memtable kept:x~magsafe 3.2,y~macbook apple,z~iphone11 4.8;s SSTable:z2~iphone11 4.8,y2~macbook apple,x2~magsafe 3.2;w New WAL:empty
+48|s SSTable 1 · server A:a 1,!c 3;s SSTable 2 · server B:b 2,!c 9
+49|m Memtable · cache:latest data;s Background compaction:table 1,table 2
+50|s sst_0000 older:a~a 1,c~c 3;s sst_0001 newer:b~b 2,c2~c 9
+50|r Merge in RAM:a~a 1,b~b 2,c2~!c 9,c~^c 3|Both tables are merged like two sorted arrays. The newer c survives.
+50|s New SSTable:a~a 1,b~b 2,c2~c 9|The merged result is written out without duplicates.
+50|s sst_0000 older:a~a 1,c~c 3,d~d 4;s sst_0001 newer:b~b 2,c2~c 9,e~e 5;s New SSTable:–|Compaction 1. Load both sorted tables into RAM. The newer file name wins.
+50|s sst_0000 older:a~!a 1,c~c 3,d~d 4;s sst_0001 newer:b~!b 2,c2~c 9,e~e 5;s New SSTable:–|Compaction 2. Compare the first keys, a and b. a is smaller.
+50|s sst_0000 older:c~c 3,d~d 4;s sst_0001 newer:b~b 2,c2~c 9,e~e 5;s New SSTable:a~!a 1|Compaction 3. a moves to the new table.
+50|s sst_0000 older:c~c 3,d~d 4;s sst_0001 newer:c2~c 9,e~e 5;s New SSTable:a~a 1,b~!b 2|Compaction 4. b is smaller than c, so b moves next.
+50|s sst_0000 older:c~!c 3,d~d 4;s sst_0001 newer:c2~!c 9,e~e 5;s New SSTable:a~a 1,b~b 2|Compaction 5. Both tables now show c. This is a duplicate.
+50|s sst_0000 older:d~d 4;s sst_0001 newer:e~e 5;s New SSTable:a~a 1,b~b 2,c2~!c 9;r Discarded:c~^c 3|Compaction 6. Keep the newer c 9 and discard the old c 3.
+50|s sst_0000 older:–;s sst_0001 newer:e~e 5;s New SSTable:a~a 1,b~b 2,c2~c 9,d~!d 4;r Discarded:c~^c 3|Compaction 7. d is smaller than e, so d moves.
+50|s New SSTable:a~a 1,b~b 2,c2~c 9,d~d 4,e~!e 5|Compaction 8. e is copied. The new table is sorted and unique, and the old files can be removed.
+51|s Table A:1,3;s Table B:2,4
+51|s Merged:1,2,3,4|The two sorted tables combine into one.
+52|s Level 0:f0~0000,f1~0001,f2~0002,f3~0003,f4~0004,f5~0005
+52|s Level 1:f0~0000+0001,f2~0002+0003,f4~0004+0005|Pairs merge from the bottom up.
+52|s Top:f0~!0000 to 0005|The results merge again.
+53|r Threads:thread 1,thread 2,thread 3;h HDD:^old files removed
+54|p Offset hashmap:!too large;s SSTables · binary search:table 1,table 2,table 3
+55|s One SSTable:block 1,block 2,block 3
+56|i Sparse index in RAM:a → 0,!n → 50,x → 200;s SSTable:a 1 b 2 c 3,!n 17 o 18,x 23 y 24
+56|i Sparse index in RAM:ia~a → 0,in~n → 50,ix~x → 200;h SSTable on HDD:a~a 1,b~b 2,c~c 3,n~n 17,o~o 18,x~x 23,y~y 24;r RAM:GET o|Sparse search 1. We want key o. Only the index is in RAM.
+56|i Sparse index in RAM:ia~!a → 0,in~n → 50,ix~x → 200;h SSTable on HDD:a~a 1,b~b 2,c~c 3,n~n 17,o~o 18,x~x 23,y~y 24;r RAM:GET o|Sparse search 2. o comes after a. Check the next index entry.
+56|i Sparse index in RAM:ia~a → 0,in~!n → 50,ix~x → 200;h SSTable on HDD:a~a 1,b~b 2,c~c 3,n~n 17,o~o 18,x~x 23,y~y 24;r RAM:GET o|Sparse search 3. o comes after n but before x, so it can only be in the block at 50.
+56|i Sparse index in RAM:in~!n → 50;h SSTable on HDD:a~a 1,b~b 2,c~c 3,x~x 23,y~y 24;r Block loaded into RAM:n~n 17,o~o 18|Sparse search 4. One HDD read brings that whole block into RAM.
+56|r Binary search in the block:n~!n 17,o~o 18|Sparse search 5. Binary search: look at n. o is larger, so go right.
+56|r Binary search in the block:n~^n 17,o~!o 18|Sparse search 6. Found o = 18.
+57|s Old SSTable unchanged:a 1,b 2;w New entry:!a SENTINEL
+58|b Bitset of size m:0,0 ,0  ,0   ,0    ,0     
+59|r add(x):x;r k hash functions:h1 → y,h2 → a,hk → b;b Set bits:!y,!a,!b
+59|r check(x):x;r k hash functions:h1 → a,h2 → b,hk → d;b All set?:a,b,c,d
+60|b Any bit unset:^0;r Answer:!definitely not present
+61|i Helpers:sparse index,Bloom filter;s Disk:SSTables;w Disk:latest WAL;m RAM:memtable ✗ ?
+62|b Bits 0 to 6:0,1,!2 = 1,!3 = 1,!4 = 1,5,6;r add 10:2 3 4
+62|b Bits 0 to 6:0,1,2 = 1,3 = 1,4 = 1,!5 = 1,6;r add 20:3 4 5|add 20 sets 3, 4 and 5.
+62|b Bits 0 to 6:0,1,!2 = 1,3 = 1,!4 = 1,!5 = 1,6;r check 30:!all set|30 was never added, yet bits 2, 4 and 5 are all set, so the answer is “might be present”.
+62|b Bits 0 to 6:0,1,2 = 1,3 = 1,!4 = 1,!5 = 1,!6 = 0;r check 100:!definitely not|check 100 finds bit 6 unset.
+62|r Query:GET 100;m Memtable:not here;b Bloom bits of one SSTable:0,1,2 = 1,3 = 1,4 = 1,5 = 1,6 = 0;h SSTable:10,20|Bloom search 1. GET 100 misses the memtable. Before touching the SSTable, ask its Bloom filter. It holds 10 and 20.
+62|r Query:GET 100 → bits 4 5 6;b Bloom bits of one SSTable:0,1,2 = 1,3 = 1,4 = !1,5 = 1,6 = 0;h SSTable:10,20|Bloom search 2. Check bits 4, 5 and 6, the positions from page 62.
+62|r Query:GET 100;b Bit 6:!0 → definitely not present;h SSTable:^skipped with no disk read|Bloom search 3. One bit is unset, so skip this SSTable.
+62|r Query:GET 20 → bits 3 4 5;b Bloom bits of one SSTable:0,1,2 = 1,!3 = 1,!4 = 1,!5 = 1,6 = 0;h SSTable:10,20|Bloom search 4. GET 20: bits 3, 4 and 5 are all set, so it might be present.
+62|r Query:GET 20;i Sparse index:!block starting at 10;h SSTable block:10,!20|Bloom search 5. Use the sparse index, read the block and find 20.
+62|r Query:GET 30 → bits 2 4 5;b Bloom bits of one SSTable:0,1,!2 = 1,3 = 1,!4 = 1,!5 = 1,6 = 0;h SSTable:10,20|Bloom search 6. GET 30: all three bits are set, although 30 was never added.
+62|r Query:GET 30;h SSTable block:10,20;r Result:!not found|Bloom search 7. We read the block and 30 is not there. That is why a yes only means might be present.
+63|h a1:x,y,z,a,b;h a2:m,n,o,p,q,r
+64|h a1 parents:-1,0,0 ,0  ,2,2 ,3;h a2 values:10,11,12,13,14,15,16
+65|h Root:10;h Children:child 1,child 2,child 3;h Grandchildren:node,node `.split('\n').map(l=>l.split('|')),C={r:'ram',h:'hdd',w:'wal',m:'mem',s:'sst',p:'map',i:'idx',b:'bf'},st=$('v-stage');
+let last='';R.forEach(r=>last=r[1]=r[1]||last);
+let f=0,t;
+const show=n=>{f=Math.max(0,Math.min(R.length-1,n));const [pg,dg,cap]=R[f],old={};
+st.querySelectorAll('.vc').forEach(e=>old[e.dataset.id]=[e.offsetLeft,e.offsetTop]);st.textContent='';const nodes=[];
+dg.split(';').forEach(z=>{const i=z.indexOf(':'),box=document.createElement('div'),b=document.createElement('b');box.className='vz';box.style.setProperty('--c',`var(--${C[z[0]]})`);b.textContent=z.slice(2,i);box.append(b);
+z.slice(i+1).split(',').forEach(s=>{let [id,l]=s.includes('~')?s.split('~'):[z.slice(2,i)+s,s];const e=document.createElement('span');e.className='vc'+(l[0]=='!'?' hot':l[0]=='^'?' cut':'');e.textContent=l.replace(/^[!^]/,'');e.dataset.id=id;box.append(e);nodes.push(e)});st.append(box)});
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches)nodes.forEach((e,i)=>{const o=old[e.dataset.id]||old[e.dataset.id.replace(/2$/,"")];e.animate(o?[{transform:`translate(${o[0]-e.offsetLeft}px,${o[1]-e.offsetTop}px)`},{transform:'none'}]:[{opacity:0,transform:'translateY(-14px)'},{opacity:1,transform:'none'}],{duration:900,delay:o?0:i*120,fill:'backwards',easing:'ease-in-out'})});
+const c=S.findIndex(s=>+pg>=s[2][0]&&+pg<=s[2][1]);$('v-ch').value=c;$('v-head').textContent=`Page ${pg} of 65: ${S[c][0]}`;$('v-cap').textContent=cap||P[pg-1];$('v-seek').value=f};
+const halt=()=>{clearTimeout(t);t=0;window.speechSynthesis?.cancel();$('v-play').textContent='Play'};
+const run=()=>{const text=$('v-cap').textContent;if($('v-voice').checked&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
+t=setTimeout(()=>{if(f==R.length-1||(seg&&!R[f+1][2]?.startsWith(seg)))return halt();show(f+1);run()},Math.max(2500,text.length*($('v-voice').checked?75:40))*$('v-speed').value)};
+let seg='';document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{halt();seg=b.dataset.j;show(R.findIndex(r=>r[2]?.startsWith(seg+' 1')));$('v-play').textContent='Pause';run()});
+$('v-play').onclick=()=>{if(t)return halt();seg='';show(f==R.length-1?0:f+1);$('v-play').textContent='Pause';run()};
+$('v-fwd').onclick=()=>{halt();show(f+1)};$('v-back').onclick=()=>{halt();show(f-1)};
+$('v-seek').max=R.length-1;$('v-seek').oninput=e=>{halt();show(+e.target.value)};
+$('v-ch').innerHTML=S.map((s,i)=>`<option value="${i}">${i+1}. ${s[0]}</option>`).join('');
+$('v-ch').onchange=e=>{halt();show(R.findIndex(r=>+r[0]>=S[e.target.value][2][0]))};
+show(0);
+const miss=P.map((x,i)=>i+1).filter(p=>!R.some(r=>+r[0]==p));if(miss.length)console.warn('missing',miss)}
+</script>
+<main id="film" hidden><p><a href="#main" style="color:var(--idx)">Back to the lessons</a></p><h2 id="f-title"></h2><div class="row"><button id="f-slow" aria-pressed="false">Slow</button><button id="f-fast" aria-pressed="false">Fast</button><small id="f-state"></small></div><progress id="f-bar" style="width:100%"></progress><div id="f-stage" style="position:relative;min-height:260px;cursor:pointer"></div><p id="f-what"></p><p id="f-why"></p></main>
+<style>[aria-pressed=true]{background:#e6edf7;color:#101a2b}</style>
+<script>{
+const R=`The goal|We design a database for unstructured data: fast reads, even faster writes, durability and a few PB.|Every later component exists to meet one of these.|h Requirements:fast reads,!fast writes,durability,unstructured data,few PB
+How RDBMS stores rows|The schema is fixed. Each product row is 84 bytes, so the next row starts 84 bytes later and updates happen in place.|Known sizes make finding and overwriting easy.|h HDD:r1~row at 0,r2~!row at 84,r3~row at 168
+Key-value breaks this|Values have any size. macbook changes from 4.9 to apple, which needs 5 bytes in a 4 byte slot.|Overwriting damages the next data. Splitting with pointers causes fragmentation and slow reads.|h HDD:k~macbook,v~!apple,n~^magsafe damaged
+Only append|Never override. Every write and update goes to the end of the file.|Nothing gets damaged and HDD is good at sequential work. But reading means an O(n) search from the end.|w Append only file:a~macbook 4.9,b~magsafe 3.2,c~!macbook apple
+Add a hashmap|RAM stores each key and the disk offset of its latest value.|A read jumps straight to the data. The file stays on HDD because RAM is not durable.|p RAM hashmap:m~!macbook → offset c,s~magsafe → offset b;w Append only file:a~macbook 4.9,b~magsafe 3.2,c~macbook apple
+Split the WAL|This append file is the write-ahead log. At a size limit (100 MB, shown as 4 entries) a new file starts. The map stores key, file and offset.|Deleting old entries inside one huge file would shift data and block reads and writes. After a crash, disk data rebuilds the map.|w wal_0000 full:a,b,c,d;w wal_0001 active:!new writes
+Keep a memtable|PUT appends to the active WAL and also updates a hashmap copy of it in RAM, the memtable.|The WAL gives durability. The memtable gives very fast reads of the latest data.|w wal_0000:w1~magsafe 3.2,w2~macbook 4.9,w3~iphone11 4.8,w4~!macbook apple;m Memtable:magsafe~magsafe 3.2,macbook~!macbook apple,iphone11~iphone11 4.8
+WAL full: sort|Take the unique keys from the memtable and sort them in memory.|Sorted data is faster to search, and duplicates are gone.|m Memtable:magsafe~magsafe 3.2,macbook~macbook apple,iphone11~iphone11 4.8;r Sorting:iphone112~!iphone11 4.8,macbook2~!macbook apple,magsafe2~!magsafe 3.2
+Flush to an SSTable|Write the sorted keys as sst_0000, update the offset map, start a new WAL and drop the old one.|The SSTable now holds the data safely and is smaller than the WAL.|m Memtable:magsafe~magsafe 3.2,macbook~macbook apple,iphone11~iphone11 4.8;s sst_0000:iphone112~iphone11 4.8,macbook2~macbook apple,magsafe2~magsafe 3.2;w wal_0001:empty
+Delete with a sentinel|More writes arrive. DELETE magsafe adds a new entry with a special sentinel value.|SSTables are immutable, so old data cannot be edited.|w wal_0001:x~iphone12 4.7,y~!magsafe SENTINEL,z~iphone11 5.0,q~iphone12 4.6;s sst_0000:iphone112~iphone11 4.8,macbook2~macbook apple,magsafe2~magsafe 3.2
+A second SSTable|The full WAL is flushed to sst_0001. The memtable is not cleared; at its size limit it evicts entries (LRU, LFU or FIFO). Here macbook leaves.|Different SSTables can now hold the same key.|s sst_0000:iphone112~iphone11 4.8,macbook2~macbook apple,magsafe2~magsafe 3.2;s sst_0001:n11~iphone11 5.0,n12~iphone12 4.6,nm~magsafe SENTINEL;m Memtable:p11~iphone11 5.0,p12~iphone12 4.6,pm~magsafe SENTINEL
+Compaction: compare|A background job loads both tables into RAM and merges them like two sorted arrays. The file name shows which is newer.|It removes duplicates without blocking writes to the active WAL.|s sst_0000 older:iphone112~!iphone11 4.8,macbook2~macbook apple,magsafe2~!magsafe 3.2;s sst_0001 newer:n11~!iphone11 5.0,n12~iphone12 4.6,nm~!magsafe SENTINEL
+Compaction: merge|The newer value wins, old ones are discarded, and the old files are removed from HDD.|Fewer, cleaner tables mean less space and fewer places to search.|s Merged SSTable:n11~iphone11 5.0,n12~iphone12 4.6,macbook2~macbook apple,nm~magsafe SENTINEL;r Discarded:iphone112~^iphone11 4.8,magsafe2~^magsafe 3.2
+Build a sparse index|Split each SSTable into disk blocks and keep only each block’s first key in RAM. This replaces the huge offset hashmap.|A map of every key is too large. One block means one disk read.|i Sparse index in RAM:i0~iphone11 → block 0,i1~macbook → block 1;s Block 0:n11~iphone11 5.0,n12~iphone12 4.6;s Block 1:macbook2~macbook apple,nm~magsafe SENTINEL
+Read from the memtable|GET iphone12 checks the memtable first and finds 4.6.|RAM answers without touching the disk.|r Query:GET iphone12;m Memtable:p11~iphone11 5.0,p12~!iphone12 4.6,pm~magsafe SENTINEL
+Ask the Bloom filter|GET macbook misses the memtable. The SSTable’s Bloom filter has all of macbook’s bits set, so it might be present. Any unset bit would mean definitely not, and the table is skipped.|It avoids reading SSTables that cannot hold the key.|r Query:!GET macbook;b Bloom filter:all bits set → might be present
+Sparse index, then block|The index says macbook starts block 1. Read that one block and binary search it: apple.|This finds the value with a single block read.|r Query:GET macbook;i Sparse index:i0~iphone11 → block 0,i1~!macbook → block 1;s Block 1 loaded:macbook2~!macbook apple,nm~magsafe SENTINEL
+The complete design|Write: WAL and memtable. Full WAL: sorted SSTable. Background: compaction. Read: memtable, Bloom filter, sparse index, block.|This is the LSM tree: fast writes, durable data and reads that avoid needless disk work.|r RAM:memtable,sparse index,Bloom filter;w HDD log:active WAL;s HDD tables:SSTables`.split('\n').map(l=>l.split('|'));
+const C={r:'ram',h:'hdd',w:'wal',m:'mem',s:'sst',p:'map',i:'idx',b:'bf'},$=x=>document.getElementById(x),st=$('f-stage');
+let f=0,t,speed=1,paused=false;
+const show=()=>{const [title,what,why,dg]=R[f],old={};st.querySelectorAll('.vc').forEach(e=>old[e.dataset.id]=[e.offsetLeft,e.offsetTop]);st.textContent='';const nodes=[];
+dg.split(';').forEach(z=>{const i=z.indexOf(':'),box=document.createElement('div'),b=document.createElement('b'),name=z.slice(2,i);box.className='vz';box.style.setProperty('--c',`var(--${C[z[0]]})`);b.textContent=name;box.append(b);z.slice(i+1).split(',').forEach(s=>{const [id,l]=s.includes('~')?s.split('~'):[name+s,s],e=document.createElement('span');e.className='vc'+(l[0]=='!'?' hot':l[0]=='^'?' cut':'');e.textContent=l.replace(/^[!^]/,'');e.dataset.id=id;box.append(e);nodes.push(e)});st.append(box)});
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches)nodes.forEach(e=>{const o=old[e.dataset.id]||old[e.dataset.id.replace(/2$/,'')];e.animate(o?[{transform:`translate(${o[0]-e.offsetLeft}px,${o[1]-e.offsetTop}px)`},{transform:'none'}]:[{opacity:0},{opacity:1}],{duration:900*Math.min(speed,1.3)})});
+$('f-title').textContent=`${f+1}. ${title}`;$('f-what').textContent=what;$('f-why').innerHTML='<b>Why we do this:</b> '+why;$('f-bar').max=R.length;$('f-bar').value=f+1};
+const wait=()=>{clearTimeout(t);const end=f==R.length-1;$('f-state').textContent=paused?'Paused. Tap the video to resume.':end?'Finished. Tap the video to replay.':'Tap the video to pause.';if(!paused&&!end)t=setTimeout(()=>{f++;show();wait()},Math.max(4000,(R[f][1].length+R[f][2].length)*50)*speed)};
+st.onclick=()=>{if(f==R.length-1){f=0;paused=false;show()}else paused=!paused;wait()};
+for(const [id,v] of [['f-slow',1.7],['f-fast',.5]])$(id).onclick=()=>{speed=speed==v?1:v;$('f-slow').setAttribute('aria-pressed',speed>1);$('f-fast').setAttribute('aria-pressed',speed<1);wait()};
+const route=()=>{const on=location.hash=='#film';$('film').hidden=!on;$('main').hidden=on;clearTimeout(t);if(on){if($('v-play').textContent=='Pause')$('v-play').click();f=0;paused=false;show();wait();scrollTo(0,0)}};
+addEventListener('hashchange',route);route()}
+</script></body></html>

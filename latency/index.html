@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Interactive Latency &amp; Throughput Simulator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <h1>Interactive Latency &amp; Throughput Simulator</h1>
+      <span class="badge-clock" id="clockBadge">Simulated Time: 0.00 s | Speed: 1x</span>
+    </div>
+    <nav class="tab-nav" aria-label="Primary Navigation">
+      <button class="tab-btn active" data-tab="simulator">Live Simulator</button>
+      <button class="tab-btn" data-tab="analytics">Performance Analytics</button>
+      <button class="tab-btn" data-tab="inspector">Request Inspector</button>
+      <button class="tab-btn" data-tab="calculator">Formula Calculator</button>
+      <button class="tab-btn" data-tab="concepts">Learning Concepts</button>
+      <button class="tab-btn" data-tab="casestudy">AWS Case Study</button>
+    </nav>
+    <div class="header-actions">
+      <button id="themeToggle" class="btn btn-outline" title="Toggle Dark/Light Mode">Light Mode</button>
+    </div>
+  </header>
+
+  <main class="app-layout">
+    <!-- Persistent Simulation Controls Sidebar -->
+    <aside class="controls-panel" aria-label="Simulation Controls">
+      <div class="panel-section">
+        <div class="panel-title">Simulation Controls</div>
+        <div class="btn-grid">
+          <button id="btnStart" class="btn btn-primary">Start Simulation</button>
+          <button id="btnPause" class="btn btn-secondary" disabled>Pause Simulation</button>
+          <button id="btnResume" class="btn btn-primary" disabled>Resume Simulation</button>
+          <button id="btnReset" class="btn btn-danger">Reset Simulation</button>
+          <button id="btnSingle" class="btn btn-outline">Send Single Request</button>
+          <button id="btnBurst" class="btn btn-outline">Generate Traffic Burst</button>
+          <button id="btnAddServer" class="btn btn-outline">Add Server</button>
+          <button id="btnRemoveServer" class="btn btn-outline">Remove Server</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="panel-title">Parameters</div>
+
+        <label class="control-group">
+          <span>Incoming request rate <strong id="valArrivalRate">30 RPS</strong></span>
+          <input type="range" id="ctrlArrivalRate" min="1" max="1000" value="30">
+        </label>
+
+        <label class="control-group">
+          <span>Number of servers <strong id="valServerCount">1</strong></span>
+          <input type="range" id="ctrlServerCount" min="1" max="10" value="1">
+        </label>
+
+        <label class="control-group">
+          <span>Processing slots per server <strong id="valSlots">2</strong></span>
+          <input type="range" id="ctrlSlots" min="1" max="20" value="2">
+        </label>
+
+        <label class="control-group">
+          <span>Processing time <strong id="valProcTime">100 ms</strong></span>
+          <input type="range" id="ctrlProcTime" min="10" max="2000" step="10" value="100">
+        </label>
+
+        <label class="control-group">
+          <span>Request network delay <strong id="valReqNet">20 ms</strong></span>
+          <input type="range" id="ctrlReqNet" min="0" max="500" step="5" value="20">
+        </label>
+
+        <label class="control-group">
+          <span>Response network delay <strong id="valResNet">20 ms</strong></span>
+          <input type="range" id="ctrlResNet" min="0" max="500" step="5" value="20">
+        </label>
+
+        <label class="control-group">
+          <span>Maximum queue size per server <strong id="valMaxQueue">100</strong></span>
+          <input type="range" id="ctrlMaxQueue" min="0" max="500" step="5" value="100">
+        </label>
+
+        <label class="control-group">
+          <span>Request timeout <strong id="valTimeout">5000 ms</strong></span>
+          <input type="range" id="ctrlTimeout" min="100" max="30000" step="100" value="5000">
+        </label>
+
+        <label class="control-group">
+          <span>Load balancing algorithm</span>
+          <select id="ctrlAlgorithm">
+            <option value="round-robin">Round Robin</option>
+            <option value="least-outstanding">Least Outstanding Requests</option>
+            <option value="random">Random</option>
+          </select>
+        </label>
+
+        <label class="control-group">
+          <span>Simulation speed <strong id="valSpeed">1x</strong></span>
+          <input type="range" id="ctrlSpeed" min="0.25" max="5" step="0.25" value="1">
+        </label>
+      </div>
+
+      <div class="panel-section">
+        <div class="panel-title">System Status (Illustrative Thresholds)</div>
+        <div class="status-box" id="statusLoadBox">
+          <div class="status-label">Offered Load Ratio</div>
+          <div class="status-value" id="statusLoadText">Normal load (150.0%)</div>
+        </div>
+        <div class="status-note">These are illustrative teaching thresholds, not universal production standards.</div>
+        <div class="status-mini-grid">
+          <div><span>Queue Growth:</span> <strong id="statusQueueGrowth">Stable</strong></div>
+          <div><span>Actual Util:</span> <strong id="statusActualUtil">0.0%</strong></div>
+          <div><span>Failures:</span> <strong id="statusFailures">0</strong></div>
+          <div><span>Invariant:</span> <strong id="statusInvariant">OK (0 = 0)</strong></div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="panel-title">Preconfigured Learning Scenarios</div>
+        <div class="scenario-list" id="scenarioList"></div>
+      </div>
+    </aside>
+
+    <!-- Main Content Tabs -->
+    <div class="main-content">
+      <!-- TAB 1: Live Simulator -->
+      <section id="tab-simulator" class="tab-panel active">
+        <div class="notice-banner" id="activeScenarioBanner">
+          <strong>Active Model Note:</strong> For this simplified model, timed-out requests are cancelled and removed from their current queue or processing slot. Real-world servers may continue processing after a client timeout. Disabling a server stops assigning new requests to it and performs graceful draining, not a server crash.
+        </div>
+
+        <!-- Architecture Diagram -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Simulator Architecture</h2>
+            <div class="legend">
+              <span><i class="dot dot-blue"></i> Travelling</span>
+              <span><i class="dot dot-orange"></i> Waiting in queue</span>
+              <span><i class="dot dot-purple"></i> Being processed</span>
+              <span><i class="dot dot-green"></i> Successfully completed</span>
+              <span><i class="dot dot-red"></i> Rejected / timed out</span>
+            </div>
+          </div>
+          <div class="arch-stage">
+            <canvas id="archCanvas" width="960" height="170"></canvas>
+            <div class="arch-labels">
+              <span>Client</span>
+              <span>Request Network</span>
+              <span>Load Balancer</span>
+              <span>Server Queue &amp; Slots</span>
+              <span>Response Network</span>
+              <span>Client</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Individual Server Dashboard -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Individual Server Dashboard</h2>
+            <span class="muted-text" id="serverSummaryText">1 server(s) active</span>
+          </div>
+          <div class="servers-grid" id="serversGrid"></div>
+        </div>
+
+        <!-- Real-Time Key Metrics -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Real-Time Metrics</h2>
+            <span class="muted-text">Window: 5.0 s simulated time | Accounting: Generated = Successful + Failed + In-Flight</span>
+          </div>
+          <div class="metrics-grid" id="metricsGrid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Performance Analytics -->
+      <section id="tab-analytics" class="tab-panel">
+        <div class="charts-grid">
+          <div class="card chart-card">
+            <h3>1. Arrival Rate vs Successful Throughput (RPS)</h3>
+            <canvas id="chartArrivalThroughput" width="520" height="220"></canvas>
+          </div>
+          <div class="card chart-card">
+            <h3>2. Average Latency vs P95 Latency (ms)</h3>
+            <canvas id="chartLatency" width="520" height="220"></canvas>
+          </div>
+          <div class="card chart-card">
+            <h3>3. Total Queue Length Over Time</h3>
+            <canvas id="chartQueue" width="520" height="220"></canvas>
+          </div>
+          <div class="card chart-card">
+            <h3>4. Processing Utilization Over Time (%)</h3>
+            <canvas id="chartUtilization" width="520" height="220"></canvas>
+          </div>
+          <div class="card chart-card">
+            <h3>5. Successful and Failed Requests Over Time</h3>
+            <canvas id="chartSuccessFail" width="520" height="220"></canvas>
+          </div>
+          <div class="card chart-card">
+            <h3>6. Requests Completed Per Server</h3>
+            <canvas id="chartPerServer" width="520" height="220"></canvas>
+          </div>
+          <div class="card chart-card chart-wide">
+            <h3>7. Average Queue Waiting Time Over Time (ms)</h3>
+            <canvas id="chartQueueWait" width="1060" height="220"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Request Inspector -->
+      <section id="tab-inspector" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Individual Request Inspector</h2>
+            <button id="btnRefreshInspector" class="btn btn-outline btn-sm">Refresh List</button>
+          </div>
+          <div class="inspector-layout">
+            <div class="inspector-list">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Request ID</th>
+                    <th>Server</th>
+                    <th>Status</th>
+                    <th>Total Latency</th>
+                  </tr>
+                </thead>
+                <tbody id="inspectorTableBody">
+                  <tr><td colspan="4" class="muted-text">No requests generated yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="inspector-detail" id="inspectorDetail">
+              <p class="muted-text">Select a request from the list to inspect its lifecycle and latency breakdown.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Formula Calculator -->
+      <section id="tab-calculator" class="tab-panel">
+        <div class="card">
+          <h2>Interactive Formula Calculator</h2>
+          <p class="muted-text">Do not calculate exact queue waiting time using arrival rate and capacity alone.</p>
+          <div class="calc-grid">
+            <label class="control-group"><span>Number of servers</span><input type="number" id="calcServers" min="1" value="3"></label>
+            <label class="control-group"><span>Processing slots per server</span><input type="number" id="calcSlots" min="1" value="2"></label>
+            <label class="control-group"><span>Processing time (ms)</span><input type="number" id="calcProcTime" min="1" value="100"></label>
+            <label class="control-group"><span>Arrival rate (RPS)</span><input type="number" id="calcArrivalRate" min="0" value="50"></label>
+            <label class="control-group"><span>Request network delay (ms)</span><input type="number" id="calcReqNet" min="0" value="20"></label>
+            <label class="control-group"><span>Response network delay (ms)</span><input type="number" id="calcResNet" min="0" value="20"></label>
+            <label class="control-group"><span>Estimated queue waiting time (ms)</span><input type="number" id="calcQueueWait" min="0" value="150"></label>
+          </div>
+          <div id="calcOutput" class="calc-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: Learning Concepts (Verbatim Educational Content) -->
+      <section id="tab-concepts" class="tab-panel">
+        <div class="card concepts-container">
+          <h2>Educational Content</h2>
+
+          <details open class="concept-item">
+            <summary>2.1 Latency</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Latency is the total time taken for a request to travel from the client to the server, get processed, and return a response to the client.</p>
+              <p>Latency measures how long an individual request takes to complete.</p>
+              <p><strong>Formula:</strong></p>
+              <pre>Latency = Response Received Time − Request Sent Time</pre>
+              <p><strong>Components of latency:</strong></p>
+              <pre>Total Latency = Request Network Time + Queue Waiting Time + Processing Time + Response Network Time</pre>
+              <p><strong>Example:</strong></p>
+              <ul>
+                <li>Request network time: 20 ms</li>
+                <li>Queue waiting time: 50 ms</li>
+                <li>Server processing time: 100 ms</li>
+                <li>Response network time: 20 ms</li>
+              </ul>
+              <p>Total latency = 20 + 50 + 100 + 20 = 190 ms</p>
+              <p><strong>Key points:</strong></p>
+              <ul>
+                <li>Lower latency generally provides a better user experience.</li>
+                <li>Latency is commonly measured in milliseconds.</li>
+                <li>Latency increases when requests spend more time waiting in queues.</li>
+                <li>Network delays, database queries, CPU processing, and external API calls can contribute to latency.</li>
+                <li>Increasing the number of servers does not necessarily reduce the processing time of an individual request.</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.2 Throughput</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Throughput is the number of requests completed by a system per unit of time.</p>
+              <p>In backend systems, throughput is commonly measured in Requests Per Second (RPS).</p>
+              <p><strong>Formula:</strong></p>
+              <pre>Throughput = Total Completed Requests / Total Elapsed Time in Seconds</pre>
+              <p><strong>Example:</strong></p>
+              <p>A server completes 2,000 requests in 10 seconds.</p>
+              <p>Throughput = 2000 / 10 = 200 requests per second.</p>
+              <p><strong>Key points:</strong></p>
+              <ul>
+                <li>Higher throughput means the system completes more requests per unit of time.</li>
+                <li>Throughput depends on incoming demand and available processing capacity.</li>
+                <li>Observed throughput is not necessarily the maximum capacity of the system.</li>
+                <li>A system may have high throughput and high latency simultaneously.</li>
+                <li>Failed responses must be tracked separately from successful responses.</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.3 Latency vs Throughput</summary>
+            <div class="concept-body">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Latency</th><th>Throughput</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Measures the time taken by an individual request</td><td>Measures completed requests per unit of time</td></tr>
+                  <tr><td>Measured in milliseconds or seconds</td><td>Measured in requests per second</td></tr>
+                  <tr><td>Lower is generally better</td><td>Higher is generally better</td></tr>
+                  <tr><td>Affects individual request experience</td><td>Indicates overall processing performance</td></tr>
+                </tbody>
+              </table>
+              <p>Latency and throughput are different performance metrics. Improving one does not automatically improve the other.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.4 Request Arrival Rate</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Arrival rate is the number of new requests entering the system per unit of time.</p>
+              <p><strong>Formula:</strong></p>
+              <pre>Arrival Rate = Total Incoming Requests / Elapsed Time</pre>
+              <p><strong>Example:</strong></p>
+              <p>If 100 requests arrive every second, the arrival rate is 100 RPS.</p>
+              <p>Arrival rate represents incoming demand, whereas throughput represents completed work.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.5 Concurrency</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Concurrency is the number of requests that are in progress during the same period of time.</p>
+              <p>Concurrent requests may be actively processing, waiting in a queue, or travelling through the network.</p>
+              <p>Concurrency does not necessarily mean that every request is executing simultaneously on a CPU.</p>
+              <p><strong>Example:</strong></p>
+              <p>If 10 requests are processing and 20 requests are waiting in a queue, there are 30 requests in progress within that server-side system boundary.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.6 Processing Capacity</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Processing capacity is the maximum rate at which a system can complete requests under a given workload and resource configuration.</p>
+              <p>For this simplified simulator, each server has a configurable number of independent processing slots.</p>
+              <p>Each slot processes one request at a time.</p>
+              <p><strong>Formula:</strong></p>
+              <pre>Capacity Per Slot = 1000 / Processing Time in Milliseconds
+Server Capacity = Number of Processing Slots × Capacity Per Slot
+Total Capacity = Number of Identical Servers × Server Capacity</pre>
+              <p><strong>Example:</strong></p>
+              <ul>
+                <li>Processing time: 100 ms</li>
+                <li>Processing slots per server: 2</li>
+                <li>Number of servers: 3</li>
+              </ul>
+              <p>Capacity per slot = 1000 / 100 = 10 RPS</p>
+              <p>Server capacity = 2 × 10 = 20 RPS</p>
+              <p>Total capacity = 3 × 20 = 60 RPS</p>
+              <p><strong>Important limitation:</strong></p>
+              <p>This formula assumes independent processing slots, constant processing time, and no shared resource bottlenecks.</p>
+              <p>Real-world server capacity must be measured using load testing. A processing slot in this simulator does not directly represent a vCPU or a Node.js thread.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.7 Request Queue</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>A request queue temporarily stores incoming requests when all available processing slots are busy.</p>
+              <p>Requests remain in the queue until a processing slot becomes available.</p>
+              <p><strong>Working:</strong></p>
+              <ol>
+                <li>A request arrives at a server.</li>
+                <li>The server checks for an available processing slot.</li>
+                <li>If a slot is available, processing starts immediately.</li>
+                <li>If all slots are occupied, the request enters the queue.</li>
+                <li>When a slot becomes available, the next queued request starts processing.</li>
+                <li>Queue waiting time contributes to total request latency.</li>
+              </ol>
+              <p>Use FIFO: First In, First Out.</p>
+              <p><strong>Formula:</strong></p>
+              <pre>Queue Waiting Time = Processing Start Time − Queue Arrival Time</pre>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.8 System Utilization</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Utilization represents how much of the available processing capacity is being used.</p>
+              <p><strong>Formula for theoretical offered load:</strong></p>
+              <pre>Offered Load Ratio = Arrival Rate / Theoretical Processing Capacity</pre>
+              <p><strong>Formula for actual utilization:</strong></p>
+              <pre>Actual Utilization = Total Busy Processing Slot Time / Total Available Processing Slot Time × 100</pre>
+              <p><strong>Example:</strong></p>
+              <ul>
+                <li>Incoming arrival rate: 80 RPS</li>
+                <li>Processing capacity: 100 RPS</li>
+              </ul>
+              <p>Offered load ratio = 80 / 100 = 0.8</p>
+              <p>Theoretical offered load = 80%</p>
+              <p>Actual utilization must be calculated using the processing slots' busy time.</p>
+              <p>Actual utilization cannot exceed 100%, but the offered load ratio can exceed 100%.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.9 Saturation</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Saturation occurs when a system operates near or at its available processing capacity, leaving little or no capacity for additional work.</p>
+              <p>When incoming demand exceeds processing capacity for a sustained period, queues grow or requests are rejected.</p>
+              <p><strong>Example:</strong></p>
+              <ul>
+                <li>Incoming requests: 150 RPS</li>
+                <li>Processing capacity: 100 RPS</li>
+              </ul>
+              <p>The system can process approximately 100 RPS under the simplified model.</p>
+              <p>The remaining 50 requests per second must wait in the queue or be rejected when the queue is full.</p>
+              <p>As a result:</p>
+              <ul>
+                <li>Throughput approaches its capacity limit.</li>
+                <li>Queue length increases.</li>
+                <li>Latency increases.</li>
+                <li>Requests may time out or be rejected.</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.10 Bottleneck</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>A bottleneck is a component that limits the overall performance or capacity of a system.</p>
+              <p>Examples include CPU, database connections, disk I/O, network bandwidth, and external services.</p>
+              <p>Increasing resources in a component that is not the bottleneck may not improve overall throughput.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.11 Load Balancer</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>A load balancer distributes incoming requests across multiple backend servers according to a configured routing or balancing algorithm.</p>
+              <p><strong>Working:</strong></p>
+              <ol>
+                <li>The client sends a request.</li>
+                <li>The load balancer receives the request.</li>
+                <li>The load balancer selects an eligible backend server.</li>
+                <li>The request is forwarded to that server.</li>
+                <li>The server processes the request.</li>
+                <li>The response is returned to the client through the load balancer.</li>
+              </ol>
+              <p><strong>Round Robin:</strong> Requests are assigned to available backend servers in sequential rotation.</p>
+              <p><strong>Least Outstanding Requests:</strong> A new request is assigned to the eligible server with the fewest assigned requests that have not yet completed.</p>
+              <p><strong>Random:</strong> Each request is assigned to a randomly selected eligible server.</p>
+              <p>The simulator must skip disabled servers.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.12 Horizontal Scaling</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Horizontal scaling means increasing system capacity by adding more server instances.</p>
+              <p><strong>Example:</strong></p>
+              <p>One server can process 20 RPS.</p>
+              <p>Three identical servers can theoretically process 60 RPS if there are no shared bottlenecks.</p>
+              <p>Horizontal scaling can reduce queue waiting time by distributing incoming work across more processing resources.</p>
+              <p>It does not automatically make individual server operations faster.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.13 Vertical Scaling</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Vertical scaling means increasing the resource capacity of an existing server.</p>
+              <p>Examples include increasing CPU, RAM, or other available processing resources.</p>
+              <p>In this simplified simulator, increasing the number of processing slots per server represents increased processing capacity.</p>
+              <p>This is an abstraction, not a direct hardware model.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.14 Latency Percentiles</summary>
+            <div class="concept-body">
+              <p><strong>P50 Latency:</strong> The latency value at or below which approximately 50% of completed requests fall. It is commonly called the median latency.</p>
+              <p><strong>P90 Latency:</strong> The latency value at or below which approximately 90% of completed requests fall.</p>
+              <p><strong>P95 Latency:</strong> The latency value at or below which approximately 95% of completed requests fall.</p>
+              <p><strong>P99 Latency:</strong> The latency value at or below which approximately 99% of completed requests fall.</p>
+              <p><strong>Average Latency Formula:</strong></p>
+              <pre>Average Latency = Sum of Completed Request Latencies / Number of Completed Requests</pre>
+              <p><strong>Percentile Calculation:</strong></p>
+              <pre>Sort all latency samples in ascending order.
+Rank = ceil((Percentile / 100) × Number of Samples)
+Return the sample at Rank − 1 using zero-based array indexing.
+Display N/A when no samples exist.</pre>
+              <p><strong>Why percentiles matter:</strong></p>
+              <p>Average latency can hide slow requests. Percentiles help identify the experience of users whose requests take longer than typical requests.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.15 Error Rate</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Error rate is the percentage of completed request attempts that result in failure.</p>
+              <p><strong>Formula:</strong></p>
+              <pre>Error Rate = Failed Requests / (Successful Requests + Failed Requests) × 100</pre>
+              <p>Failures in this simulator include rejected requests and timed-out requests.</p>
+              <p>Slow but successful requests must not be counted as failed requests.</p>
+            </div>
+          </details>
+
+          <details class="concept-item">
+            <summary>2.16 Little's Law</summary>
+            <div class="concept-body">
+              <p><strong>Definition:</strong></p>
+              <p>Little's Law describes the relationship between the average number of requests in a stable system, its throughput, and the average time requests spend in that system.</p>
+              <p><strong>Formula:</strong></p>
+              <pre>L = λ × W</pre>
+              <ul>
+                <li>L = Average number of requests in the system</li>
+                <li>λ = Average effective throughput in requests per second</li>
+                <li>W = Average time spent in the system in seconds</li>
+              </ul>
+              <p><strong>Example:</strong></p>
+              <p>Throughput = 100 RPS</p>
+              <p>Average latency = 200 ms = 0.2 seconds</p>
+              <p>Average in-flight requests = 100 × 0.2 = 20</p>
+              <p>This relationship applies to long-run averages in a stable system with consistent measurement boundaries and request populations.</p>
+              <p>Do not present Little's Law as an exact instantaneous relationship during ramp-up, overload, or queue growth.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- TAB 6: AWS Case Study (Verbatim) -->
+      <section id="tab-casestudy" class="tab-panel">
+        <div class="card">
+          <h2>Real-World AWS and k6 Case Study</h2>
+          <div class="notice-banner">
+            This case study must remain separate from the simplified simulation model. Do not claim that the simulator reproduces actual AWS t3.micro performance.
+          </div>
+
+          <h3>Architecture</h3>
+          <ul>
+            <li>One AWS Application Load Balancer</li>
+            <li>Three EC2 t3.micro instances</li>
+            <li>Each instance has 2 vCPUs and 1 GiB RAM</li>
+            <li>Maximum virtual users: 50</li>
+            <li>Load testing tool: Grafana k6</li>
+          </ul>
+
+          <h3>Measured results</h3>
+          <div class="metrics-grid">
+            <div class="metric-card"><span>Total HTTP requests</span><strong>2,376</strong></div>
+            <div class="metric-card"><span>Average throughput</span><strong>25.02 RPS</strong></div>
+            <div class="metric-card"><span>Average latency</span><strong>208.92 ms</strong></div>
+            <div class="metric-card"><span>Minimum latency</span><strong>156.93 ms</strong></div>
+            <div class="metric-card"><span>Median latency</span><strong>184.96 ms</strong></div>
+            <div class="metric-card"><span>P90 latency</span><strong>253.25 ms</strong></div>
+            <div class="metric-card"><span>P95 latency</span><strong>326.93 ms</strong></div>
+            <div class="metric-card"><span>Maximum latency</span><strong>1.31 seconds</strong></div>
+            <div class="metric-card"><span>HTTP failure rate</span><strong>0%</strong></div>
+            <div class="metric-card"><span>Requests completing below 500 ms</span><strong>2,330</strong></div>
+            <div class="metric-card"><span>Requests not completing below 500 ms</span><strong>46</strong></div>
+            <div class="metric-card"><span>P95 threshold</span><strong>Below 500 ms</strong></div>
+            <div class="metric-card"><span>Test duration</span><strong>Approximately 95 seconds</strong></div>
+          </div>
+
+          <h3>Interpretation</h3>
+          <p>The system completed all HTTP requests without HTTP failures during the test.</p>
+          <p>The P95 latency threshold passed because the measured P95 latency was 326.93 ms, which is below 500 ms.</p>
+          <p>Approximately 98.06% of requests completed below 500 ms.</p>
+          <p>The observed throughput of 25.02 RPS represents achieved throughput under the configured workload. It does not establish the maximum capacity of the infrastructure.</p>
+          <p>The test reached a maximum of 50 virtual users, but the virtual-user count changed during the test.</p>
+          <p>Without comparable single-server and two-server baseline tests, the performance improvement attributable to horizontal scaling cannot be calculated.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
